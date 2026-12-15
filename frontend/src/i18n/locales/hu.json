@@ -1,0 +1,31 @@
+{
+  "app": { "title": "Szoftvergyár", "language": "Nyelv" },
+  "auth": {
+    "tokenLabel": "API-token",
+    "tokenPlaceholder": "Illessz be egy bearer tokent",
+    "save": "Token használata",
+    "signedOut": "A munkarendek betöltéséhez add meg az API-tokent."
+  },
+  "orders": {
+    "title": "Munkarendek",
+    "empty": "Még nincs munkarend.",
+    "loading": "Betöltés…",
+    "number": "#",
+    "name": "Cím",
+    "state": "Állapot",
+    "created": "Létrehozva",
+    "filter": "Szűrés állapot szerint",
+    "all": "Minden állapot",
+    "errors": {
+      "unauthorized": "A token érvénytelen vagy lejárt.",
+      "generic": "A munkarendeket nem sikerült betölteni."
+    }
+  },
+  "state": {
+    "draft": "Vázlat",
+    "ready": "Kész az indulásra",
+    "running": "Fut",
+    "waiting_review": "Átvizsgálásra vár",
+    "closed": "Lezárva"
+  }
+}

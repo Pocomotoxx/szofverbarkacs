@@ -1,0 +1,31 @@
+{
+  "app": { "title": "Software Factory", "language": "Language" },
+  "auth": {
+    "tokenLabel": "API token",
+    "tokenPlaceholder": "Paste a bearer token",
+    "save": "Use token",
+    "signedOut": "Enter an API token to load work orders."
+  },
+  "orders": {
+    "title": "Work orders",
+    "empty": "No work orders yet.",
+    "loading": "Loading…",
+    "number": "#",
+    "name": "Title",
+    "state": "State",
+    "created": "Created",
+    "filter": "Filter by state",
+    "all": "All states",
+    "errors": {
+      "unauthorized": "The token is invalid or expired.",
+      "generic": "Could not load work orders."
+    }
+  },
+  "state": {
+    "draft": "Draft",
+    "ready": "Ready",
+    "running": "Running",
+    "waiting_review": "Waiting for review",
+    "closed": "Closed"
+  }
+}

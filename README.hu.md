@@ -17,6 +17,7 @@ Kétnyelvű (EN/HU), multi-tenant **szoftvergyár**: az agentek egy izolált, em
   - `schemas/` — a pipeline-t és az agenteket validáló JSON sémák.
 - `.agents/skills/` — nyílt szabványú (`SKILL.md`) készségek, amelyeket a sandbox runnerek és az IDE-k töltenek be:
   `work-order-refinement`, `minimal-clean-change`, `multi-tenant-security-guard`, `local-git-cr-workflow`, `pre-cr-verification`, `merge-confidence-audit`, `mcp-ide-bridge`, `test-quality-audit`.
+- `frontend/` — React + Vite + TypeScript felület; angol/magyar nyelv i18next-tel (`src/i18n/locales/`), a backend OpenAPI sémájából generált típusos API-kliens (`npm run api:generate`).
 - `backend/` — control plane (FastAPI, SQLAlchemy, Alembic RLS-sel, FastMCP).
 - `scripts/` — eszközök (`check_i18n.py`).
 
@@ -45,6 +46,12 @@ docker compose up -d postgres redis
 cd backend
 python -m pip install -e ".[dev]"
 python -m pytest -q
+uvicorn app.main:app --reload   # API a :8000-n
+
+cd ../frontend
+npm install
+npm run dev                     # UI a :5173-on, az /api-t a :8000-re proxyzza
+npm run lint; npm run typecheck; npm test -- --run
 ```
 
-<!-- i18n-source-sha256: 746b7aca15ebf8f4 -->
+<!-- i18n-source-sha256: 37057c5a90cf4526 -->

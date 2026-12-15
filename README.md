@@ -17,6 +17,7 @@ A bilingual (EN/HU), multi-tenant **software factory**: agents plan, implement, 
   - `schemas/` — JSON Schemas that validate the pipeline and agents.
 - `.agents/skills/` — open-standard (`SKILL.md`) skills loaded by sandbox runners and IDEs:
   `work-order-refinement`, `minimal-clean-change`, `multi-tenant-security-guard`, `local-git-cr-workflow`, `pre-cr-verification`, `merge-confidence-audit`, `mcp-ide-bridge`, `test-quality-audit`.
+- `frontend/` — React + Vite + TypeScript UI; English/Hungarian via i18next (`src/i18n/locales/`), typed API client generated from the backend OpenAPI schema (`npm run api:generate`).
 - `backend/` — control plane (FastAPI, SQLAlchemy, Alembic with RLS, FastMCP).
 - `scripts/` — tooling (`check_i18n.py`).
 
@@ -45,4 +46,10 @@ docker compose up -d postgres redis
 cd backend
 python -m pip install -e ".[dev]"
 python -m pytest -q
+uvicorn app.main:app --reload   # API on :8000
+
+cd ../frontend
+npm install
+npm run dev                     # UI on :5173, proxies /api to :8000
+npm run lint; npm run typecheck; npm test -- --run
 ```
