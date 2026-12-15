@@ -1,0 +1,138 @@
+apiVersion: factory/v1
+kind: FactoryPipeline
+name: default-local-git-factory
+
+policies:
+  default_timeout: 25m
+  max_auto_fix_attempts: 3
+  require_human_merge: true
+  isolate_auditor_model: true
+  enforce_tenant_rls_check: true
+  yield_if_ide_claimed: true
+
+models:
+  # Single provider (Anthropic); auditor MUST use a different model than the implementer.
+  planner:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    thinking: high
+  implementer:
+    provider: anthropic
+    model: claude-opus-5-5
+    thinking: high
+  auditor:
+    provider: anthropic
+    model: claude-fable-5-2
+    thinking: high
+
+stages:
+  - id: intake
+    name: "Intake & Refinement"
+    i18n:
+      hu:
+        name: "Felvétel és pontosítás"
+    auto_advance: true
+    auto_advance_when: "readiness.clarity >= 2 and readiness.verifiability >= 2 and open_questions == 0"
+    automations:
+      - id: refine-work-order
+        kind: agent
+        agent: .factory/agents/triage-refiner.yaml
+        trigger: work_order.created
+        on_clarification_needed: pause_for_human
+
+      - id: scheduled-test-sentinel
+        kind: agent
+        agent: .factory/agents/intake-sentinel.yaml
+        trigger: schedule.daily
+        deduplicate_by: origin_key
+
+  - id: implement
+    name: "Implement"
+    i18n:
+      hu:
+        name: "Megvalósítás"
+    auto_advance: true
+    max_simultaneous_runs: 3
+    automations:
+      - id: build-change-request
+        kind: agent
+        agent: .factory/agents/implementer.yaml
+        trigger: stage.entered
+        trigger_filter:
+          work_order_state: ready
+          has_ide_claim: false
+
+  - id: verify
+    name: "Verify & Audit"
+    i18n:
+      hu:
+        name: "Ellenőrzés és audit"
+    auto_advance: false
+    automations:
+      - id: sandbox-test-runner
+        kind: deterministic
+        trigger:
+          - change_request.opened
+          - change_request.updated
+        lock: concurrent_read
+        timeout: 15m
+        commands:
+          - "ruff format --check backend/"
+          - "ruff check backend/"
+          - "mypy backend/app"
+          - "pytest backend/tests -q"
+          - "npm --prefix frontend run lint"
+          - "npm --prefix frontend run typecheck"
+          - "npm --prefix frontend run test -- --run"
+        emits_on_pass: sandbox.check_passed
+        emits_on_fail: sandbox.check_failed
+
+      - id: mergeability-check
+        kind: deterministic
+        trigger:
+          - change_request.opened
+          - change_request.updated
+          - repo.main_updated
+        lock: concurrent_read
+        timeout: 2m
+        commands:
+          - "git merge-tree --write-tree main HEAD"
+        emits_on_fail: change_request.conflict
+
+      - id: sandbox-ci-and-fix
+        kind: agent
+        agent: .factory/agents/sandbox-fixer.yaml
+        trigger:
+          - sandbox.check_failed
+          - change_request.conflict
+        trigger_filter:
+          has_ide_claim: false
+
+      - id: address-cr-comments
+        kind: agent
+        agent: .factory/agents/cr-reviewer.yaml
+        trigger: change_request.comment_added
+        trigger_filter:
+          author_kind:
+            - human
+          has_ide_claim: false
+
+      - id: merge-confidence-audit
+        kind: agent
+        agent: .factory/agents/merge-confidence-auditor.yaml
+        trigger:
+          - change_request.opened
+          - change_request.updated
+
+  - id: done
+    name: "Done"
+    i18n:
+      hu:
+        name: "Kész"
+    auto_advance: true
+    automations:
+      - id: close-on-local-merge
+        kind: action
+        trigger: change_request.merged
+        action: close_work_order
+        result: completed

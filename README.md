@@ -1,0 +1,44 @@
+# Szoftvergyár / Software Factory
+
+> English (canonical) · [Magyar](README.hu.md)
+
+A bilingual (EN/HU), multi-tenant **software factory**: agents plan, implement, verify and audit changes in an isolated, human-gated pipeline. The design is inspired by the open-source [SuperPlane](https://github.com/superplanehq/superplane) (Apache 2.0), but this is an independent project.
+
+**Stack:** Python (FastAPI + PostgreSQL RLS) · React · local Git + internal Change Requests · MCP for IDEs (Antigravity, Codex, Claude Cowork).
+
+## Layout
+
+- [`AGENTS.md`](AGENTS.md) — universal entry point for every coding agent and IDE (invariants, commands, prohibitions).
+- [`CLAUDE.md`](CLAUDE.md) — Claude Code / Cowork pointer to `AGENTS.md` and MCP usage.
+- [`.mcp.json`](.mcp.json) — standard MCP configuration (remote Streamable HTTP + local `factory-mcp` bridge).
+- `.factory/` — declarative control of the factory:
+  - `pipeline.yaml` — the 4-stage production line (`intake` → `implement` → `verify` → `done`), lock rules and model assignment.
+  - `agents/` — YAML definitions of the specialised agent roles (triage, implementer, fixer, independent auditor, CR reviewer, sentinel).
+  - `schemas/` — JSON Schemas that validate the pipeline and agents.
+- `.agents/skills/` — open-standard (`SKILL.md`) skills loaded by sandbox runners and IDEs:
+  `work-order-refinement`, `minimal-clean-change`, `multi-tenant-security-guard`, `local-git-cr-workflow`, `pre-cr-verification`, `merge-confidence-audit`, `mcp-ide-bridge`, `test-quality-audit`.
+- `backend/` — control plane (FastAPI, SQLAlchemy, Alembic with RLS, FastMCP).
+- `scripts/` — tooling (`check_i18n.py`).
+
+## Models
+
+One provider (Anthropic), three roles. The auditor model must differ from the implementer model (enforced by the pipeline loader).
+
+| Role | Model |
+| --- | --- |
+| planner | `claude-sonnet-5-5` |
+| implementer | `claude-opus-5-5` |
+| auditor | `claude-fable-5-2` |
+
+## Languages
+
+English is canonical. Every `X.md` has a Hungarian `X.hu.md`; YAML human-facing text has an `i18n.hu` block. `python scripts/check_i18n.py` verifies this.
+
+## Quick start
+
+```powershell
+docker compose up -d postgres redis
+cd backend
+python -m pip install -e ".[dev]"
+python -m pytest -q
+```

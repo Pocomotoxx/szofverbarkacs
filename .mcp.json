@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "software-factory-remote": {
+      "type": "http",
+      "url": "${FACTORY_URL:-http://localhost:8000}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${FACTORY_API_TOKEN}"
+      }
+    },
+    "software-factory-local": {
+      "command": "uvx",
+      "args": [
+        "factory-mcp",
+        "--url",
+        "${FACTORY_URL:-http://localhost:8000}",
+        "--repo-root",
+        "."
+      ],
+      "env": {
+        "FACTORY_API_TOKEN": "${FACTORY_API_TOKEN}"
+      }
+    }
+  }
+}

@@ -1,0 +1,138 @@
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from uuid import UUID
+
+SAFE_BRANCH_RE = re.compile(r"^[a-zA-Z0-9._/-]+$")
+
+
+class GitServiceError(RuntimeError):
+    """Raised when a local Git operation fails or violates path safety."""
+
+
+class LocalGitService:
+    """Manages tenant-isolated bare Git repositories, worktrees, diffs, and merges."""
+
+    def __init__(self, repos_root: Path) -> None:
+        self.repos_root = repos_root.resolve()
+        self.repos_root.mkdir(parents=True, exist_ok=True)
+
+    def repo_path(self, tenant_id: UUID, repo_id: UUID) -> Path:
+        """Return the resolved bare repository path, enforcing tenant directory containment."""
+        candidate = (self.repos_root / str(tenant_id) / f"{repo_id}.git").resolve()
+        if not candidate.is_relative_to(self.repos_root):
+            raise GitServiceError("Repository path escapes repos_root")
+        return candidate
+
+    def _run_git(self, args: list[str], cwd: Path | None = None) -> str:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise GitServiceError(proc.stderr.strip() or f"git {' '.join(args)} failed")
+        return proc.stdout.strip()
+
+    @staticmethod
+    def _validate_branch(branch: str) -> None:
+        if not SAFE_BRANCH_RE.match(branch) or ".." in branch or branch.startswith("-"):
+            raise GitServiceError(f"Unsafe branch name: {branch}")
+
+    def init_bare_repo(self, tenant_id: UUID, repo_id: UUID, default_branch: str = "main") -> Path:
+        """Initialize a tenant-scoped bare repo with an initial root commit on default_branch."""
+        self._validate_branch(default_branch)
+        bare = self.repo_path(tenant_id, repo_id)
+        if bare.exists():
+            return bare
+
+        bare.parent.mkdir(parents=True, exist_ok=True)
+        self._run_git(["init", "--bare", f"--initial-branch={default_branch}", str(bare)])
+
+        seed_dir = bare.parent / f"_seed_{repo_id}"
+        try:
+            self._run_git(["clone", str(bare), str(seed_dir)])
+            self._run_git(["config", "user.name", "Factory System"], cwd=seed_dir)
+            self._run_git(["config", "user.email", "factory@local"], cwd=seed_dir)
+            (seed_dir / "README.md").write_text("# Repository\n", encoding="utf-8")
+            self._run_git(["add", "README.md"], cwd=seed_dir)
+            self._run_git(["commit", "-m", "chore: Initialize repository"], cwd=seed_dir)
+            self._run_git(["push", "origin", default_branch], cwd=seed_dir)
+        finally:
+            shutil.rmtree(seed_dir, ignore_errors=True)
+        return bare
+
+    def create_worktree(
+        self,
+        tenant_id: UUID,
+        repo_id: UUID,
+        branch: str,
+        worktree_dir: Path,
+        base_branch: str = "main",
+    ) -> tuple[Path, str]:
+        """Create an isolated working clone/branch from the tenant bare repo and return base SHA."""
+        self._validate_branch(branch)
+        self._validate_branch(base_branch)
+        bare = self.repo_path(tenant_id, repo_id)
+        if not bare.exists():
+            raise GitServiceError("Bare repository not found")
+
+        resolved_wt = worktree_dir.resolve()
+        if resolved_wt.exists():
+            shutil.rmtree(resolved_wt)
+        self._run_git(["clone", "--branch", base_branch, str(bare), str(resolved_wt)])
+        base_sha = self._run_git(["rev-parse", "HEAD"], cwd=resolved_wt)
+        self._run_git(["checkout", "-b", branch], cwd=resolved_wt)
+        return resolved_wt, base_sha
+
+    def compute_diff(self, tenant_id: UUID, repo_id: UUID, base_sha: str, head_sha: str) -> str:
+        """Compute unified diff between two commits inside the tenant's bare repo."""
+        bare = self.repo_path(tenant_id, repo_id)
+        return self._run_git(["diff", f"{base_sha}..{head_sha}"], cwd=bare)
+
+    def check_mergeable(
+        self, tenant_id: UUID, repo_id: UUID, source_branch: str, target_branch: str = "main"
+    ) -> bool:
+        """Check cleanly whether source_branch merges into target_branch without conflicts."""
+        self._validate_branch(source_branch)
+        self._validate_branch(target_branch)
+        bare = self.repo_path(tenant_id, repo_id)
+        proc = subprocess.run(
+            ["git", "merge-tree", "--write-tree", target_branch, source_branch],
+            cwd=bare,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return proc.returncode == 0
+
+    def merge_branch(
+        self,
+        tenant_id: UUID,
+        repo_id: UUID,
+        source_branch: str,
+        target_branch: str = "main",
+        message: str = "Merge Change Request",
+    ) -> str:
+        """Merge source_branch into target_branch in an ephemeral worktree and push to bare."""
+        self._validate_branch(source_branch)
+        self._validate_branch(target_branch)
+        bare = self.repo_path(tenant_id, repo_id)
+        merge_dir = bare.parent / f"_merge_{repo_id}_{source_branch.replace('/', '_')}"
+        try:
+            self._run_git(["clone", "--branch", target_branch, str(bare), str(merge_dir)])
+            self._run_git(["config", "user.name", "Factory Merge"], cwd=merge_dir)
+            self._run_git(["config", "user.email", "merge@local"], cwd=merge_dir)
+            self._run_git(
+                ["merge", "--no-ff", f"origin/{source_branch}", "-m", message],
+                cwd=merge_dir,
+            )
+            merged_sha = self._run_git(["rev-parse", "HEAD"], cwd=merge_dir)
+            self._run_git(["push", "origin", target_branch], cwd=merge_dir)
+            return merged_sha
+        finally:
+            shutil.rmtree(merge_dir, ignore_errors=True)

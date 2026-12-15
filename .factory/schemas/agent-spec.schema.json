@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://software-factory.local/schemas/agent-spec.schema.json",
+  "title": "Factory AgentSpec",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "id",
+    "name",
+    "role",
+    "model_ref",
+    "execution",
+    "permissions",
+    "skills",
+    "system_prompt",
+    "i18n"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "factory/v1"
+    },
+    "kind": {
+      "const": "AgentSpec"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "role": {
+      "type": "string",
+      "minLength": 1
+    },
+    "model_ref": {
+      "type": "string",
+      "enum": [
+        "planner",
+        "implementer",
+        "auditor"
+      ]
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sandbox_mode",
+        "git_lock",
+        "lock_conflict_policy",
+        "revision_binding",
+        "timeout",
+        "max_attempts",
+        "max_budget_cents"
+      ],
+      "properties": {
+        "sandbox_mode": {
+          "type": "string",
+          "enum": [
+            "read_only",
+            "isolated_worktree"
+          ]
+        },
+        "git_lock": {
+          "type": "string",
+          "enum": [
+            "none",
+            "concurrent_read",
+            "exclusive_branch"
+          ]
+        },
+        "lock_conflict_policy": {
+          "type": "string",
+          "enum": [
+            "none",
+            "queue_or_yield_to_ide",
+            "run_concurrently"
+          ]
+        },
+        "revision_binding": {
+          "type": "string",
+          "enum": [
+            "none",
+            "head_sha"
+          ]
+        },
+        "timeout": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h)$"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "max_budget_cents": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo_write",
+        "work_order_read",
+        "work_order_create_draft",
+        "work_order_transition_status",
+        "work_order_write_artifacts",
+        "work_order_post_questions",
+        "change_request_write",
+        "change_request_comment",
+        "change_request_publish_confidence",
+        "change_request_merge"
+      ],
+      "properties": {
+        "repo_write": {
+          "type": "boolean"
+        },
+        "work_order_read": {
+          "type": "boolean"
+        },
+        "work_order_create_draft": {
+          "type": "boolean"
+        },
+        "work_order_transition_status": {
+          "type": "boolean"
+        },
+        "work_order_write_artifacts": {
+          "type": "boolean"
+        },
+        "work_order_post_questions": {
+          "type": "boolean"
+        },
+        "change_request_write": {
+          "type": "boolean"
+        },
+        "change_request_comment": {
+          "type": "boolean"
+        },
+        "change_request_publish_confidence": {
+          "type": "boolean"
+        },
+        "change_request_merge": {
+          "type": "boolean"
+        }
+      }
+    },
+    "skills": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "system_prompt": {
+      "type": "string",
+      "minLength": 50
+    },
+    "i18n": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hu"
+      ],
+      "properties": {
+        "hu": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "role",
+            "system_prompt"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "role": {
+              "type": "string",
+              "minLength": 1
+            },
+            "system_prompt": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}
