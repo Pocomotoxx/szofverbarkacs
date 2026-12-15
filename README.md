@@ -2,7 +2,7 @@
 
 > English (canonical) · [Magyar](README.hu.md)
 
-A bilingual (EN/HU), multi-tenant **software factory**: agents plan, implement, verify and audit changes in an isolated, human-gated pipeline. The design is inspired by the open-source [SuperPlane](https://github.com/superplanehq/superplane) (Apache 2.0), but this is an independent project.
+A bilingual (EN/HU), multi-tenant **software factory**: agents plan, implement, verify and audit changes in an isolated, human-gated pipeline.
 
 **Stack:** Python (FastAPI + PostgreSQL RLS) · React · local Git + internal Change Requests · MCP for IDEs (Antigravity, Codex, Claude Cowork).
 
@@ -29,6 +29,10 @@ One provider (Anthropic), three roles. The auditor model must differ from the im
 | planner | `claude-sonnet-5-5` |
 | implementer | `claude-opus-5-5` |
 | auditor | `claude-fable-5-2` |
+
+## License
+
+Apache License 2.0, see [`LICENSE`](LICENSE).
 
 ## Languages
 

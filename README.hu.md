@@ -2,7 +2,7 @@
 
 > [English (kanonikus)](README.md) · Magyar
 
-Kétnyelvű (EN/HU), multi-tenant **szoftvergyár**: az agentek egy izolált, emberi kapukkal védett gyártósoron tervezik, valósítják meg, ellenőrzik és auditálják a változtatásokat. A terv a nyílt forrású [SuperPlane](https://github.com/superplanehq/superplane) (Apache 2.0) ötletein alapul, de önálló projekt.
+Kétnyelvű (EN/HU), multi-tenant **szoftvergyár**: az agentek egy izolált, emberi kapukkal védett gyártósoron tervezik, valósítják meg, ellenőrzik és auditálják a változtatásokat.
 
 **Stack:** Python (FastAPI + PostgreSQL RLS) · React · lokális Git + belső Change Request · MCP az IDE-khez (Antigravity, Codex, Claude Cowork).
 
@@ -30,6 +30,10 @@ Egy szolgáltató (Anthropic), három szerepkör. Az auditor modellje kötelező
 | implementer | `claude-opus-5-5` |
 | auditor | `claude-fable-5-2` |
 
+## Licenc
+
+Apache License 2.0, lásd a [`LICENSE`](LICENSE) fájlt.
+
 ## Nyelvek
 
 A kanonikus nyelv az angol. Minden `X.md`-hez tartozik magyar `X.hu.md`; a YAML emberi szövegeihez `i18n.hu` blokk. A `python scripts/check_i18n.py` ezt ellenőrzi.
@@ -43,4 +47,4 @@ python -m pip install -e ".[dev]"
 python -m pytest -q
 ```
 
-<!-- i18n-source-sha256: 73b97e01ab0044d4 -->
+<!-- i18n-source-sha256: 746b7aca15ebf8f4 -->
