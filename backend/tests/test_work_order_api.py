@@ -112,3 +112,20 @@ async def test_work_order_lifecycle_idempotency_and_tenant_isolation(
         headers={"Authorization": f"Bearer {tok1}"},
     )
     assert claim_agent.status_code == 409
+
+
+async def test_error_messages_follow_accept_language(api_client) -> None:
+    """Same 401 in English (default) and Hungarian, with a stable machine-readable code."""
+    en = await api_client.get("/api/v1/orders")
+    hu = await api_client.get("/api/v1/orders", headers={"Accept-Language": "hu-HU,hu;q=0.9"})
+
+    assert en.status_code == hu.status_code == 401
+    assert en.json() == {
+        "detail": "Missing or invalid Authorization header",
+        "code": "auth_header_missing",
+    }
+    assert hu.json() == {
+        "detail": "Hiányzó vagy érvénytelen Authorization fejléc",
+        "code": "auth_header_missing",
+    }
+    assert hu.headers["content-language"] == "hu"

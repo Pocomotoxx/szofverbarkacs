@@ -38,6 +38,7 @@ Futtass mindig a módosított területhez illeszkedő gyors ellenőrzést (lásd
 
 - A kód, a dokumentáció, az agent promptok és a skillek kanonikus nyelve az angol.
 - A magyar karbantartott fordítás: `X.md` ↔ `X.hu.md`. YAML-ban az emberi szövegekhez `i18n.hu` blokk tartozik.
+- API-hibák: az `app/core/i18n.py`-ban lévő `ApiError(status, code, **params)`-t dobd, soha ne csupasz `HTTPException(detail="...")`-t. Minden kódhoz kell angol és magyar üzenet a `MESSAGES`-ben; a válasz `{"detail", "code"}` alakú, az `Accept-Language` alapján lokalizálva (alapértelmezés: angol).
 - Ha módosítasz egy kanonikus angol dokumentumot, ugyanabban a Change Requestben frissítsd a magyar párját is, különben az i18n ellenőrzés elbukik.
 
 ## 5. Elérhető Skillek (`.agents/skills/`)
@@ -52,4 +53,4 @@ Feladat típusától függően olvasd be a releváns `SKILL.md`-t munkakezdés e
 - IDE (Codex / Cowork / Antigravity) ↔ Gyár MCP együttműködés: `.agents/skills/mcp-ide-bridge/SKILL.md`
 - Tesztek minőségi felülvizsgálata: `.agents/skills/test-quality-audit/SKILL.md`
 
-<!-- i18n-source-sha256: c877925ab5ed0a38 -->
+<!-- i18n-source-sha256: 6f252a06cf2a2bb2 -->

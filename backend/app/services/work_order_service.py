@@ -1,9 +1,10 @@
 from uuid import UUID
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.i18n import ApiError
 from app.core.security import TenantContext
 from app.models.factory import (
     BranchLock,
@@ -103,20 +104,24 @@ async def transition_work_order(
         )
     )
     if order is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Work order not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "work_order_not_found")
 
     if to_state not in VALID_TRANSITIONS.get(order.state, set()):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Invalid transition {order.state} -> {to_state}",
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "invalid_transition",
+            from_state=order.state,
+            to_state=to_state,
         )
 
     if to_state == "closed":
         allowed_results = CLOSE_RESULTS_BY_FROM_STATE.get(order.state, set())
         if result not in allowed_results:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Result '{result}' is not valid when closing from '{order.state}'",
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "invalid_close_result",
+                result=result,
+                from_state=order.state,
             )
         order.result = result
     else:
@@ -151,9 +156,11 @@ async def acquire_branch_lock(
     if existing is not None:
         if existing.holder_kind == holder_kind and existing.holder_id == holder_id:
             return existing
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Branch lock already held by {existing.holder_kind}:{existing.holder_id}",
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "lock_held",
+            holder_kind=existing.holder_kind,
+            holder_id=existing.holder_id,
         )
 
     lock = BranchLock(
@@ -189,10 +196,7 @@ async def release_branch_lock(
     if existing is None:
         return
     if existing.holder_id != holder_id and ctx.role not in {"owner", "admin"}:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Cannot release a branch lock owned by another holder",
-        )
+        raise ApiError(status.HTTP_403_FORBIDDEN, "lock_release_forbidden")
     await session.delete(existing)
     await append_event(
         session,
@@ -221,7 +225,7 @@ async def submit_change_request(
         )
     )
     if order is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Work order not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "work_order_not_found")
 
     cr = await session.scalar(
         select(ChangeRequest).where(

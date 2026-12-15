@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, status
 
 from app.core.config import settings
+from app.core.i18n import ApiError
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +48,7 @@ def verify_bearer_token(token: str) -> TenantContext:
     """Verify HMAC signature and expiry, returning a validated TenantContext."""
     parts = token.split(".")
     if len(parts) != 2:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token format")
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "token_invalid_format")
 
     b64, sig_b64 = parts
     expected_sig = hmac.new(
@@ -55,26 +56,22 @@ def verify_bearer_token(token: str) -> TenantContext:
     ).digest()
     expected_b64 = base64.urlsafe_b64encode(expected_sig).rstrip(b"=").decode("ascii")
     if not hmac.compare_digest(sig_b64, expected_b64):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token signature"
-        )
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "token_invalid_signature")
 
     padded = b64 + "=" * (-len(b64) % 4)
     try:
         payload = json.loads(base64.urlsafe_b64decode(padded))
         if int(payload.get("exp", 0)) < int(time.time()):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token expired")
+            raise ApiError(status.HTTP_401_UNAUTHORIZED, "token_expired")
         return TenantContext(
             tenant_id=UUID(payload["tid"]),
             user_id=UUID(payload["sub"]),
             role=str(payload["role"]),
         )
-    except HTTPException:
+    except ApiError:
         raise
     except (ValueError, KeyError, json.JSONDecodeError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed token payload"
-        ) from exc
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "token_malformed") from exc
 
 
 async def get_tenant_context(
@@ -82,18 +79,12 @@ async def get_tenant_context(
 ) -> TenantContext:
     """FastAPI dependency extracting TenantContext strictly from a verified Bearer token."""
     if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing or invalid Authorization header",
-        )
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth_header_missing")
     return verify_bearer_token(authorization.removeprefix("Bearer ").strip())
 
 
 def require_write_role(ctx: Annotated[TenantContext, Depends(get_tenant_context)]) -> TenantContext:
     """Reject read-only viewer tokens from mutating endpoints."""
     if ctx.role == "viewer":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Viewer role cannot perform write operations",
-        )
+        raise ApiError(status.HTTP_403_FORBIDDEN, "viewer_cannot_write")
     return ctx

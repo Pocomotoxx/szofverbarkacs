@@ -1,12 +1,13 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_tenant_session
+from app.core.i18n import ApiError
 from app.core.security import TenantContext, get_tenant_context, require_write_role
 from app.models.factory import ChangeRequest, GitRepo, WorkOrder, WorkOrderEvent
 from app.schemas.factory import (
@@ -71,7 +72,7 @@ async def create_order(
         select(GitRepo).where(GitRepo.tenant_id == ctx.tenant_id, GitRepo.id == body.repo_id)
     )
     if repo is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repository not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "repo_not_found")
     order, _ = await work_order_service.create_work_order(
         session, ctx, body.repo_id, body.title, body.description, body.origin_key
     )
@@ -169,21 +170,16 @@ async def merge_cr(
     git_svc: Annotated[LocalGitService, Depends(get_git_service)],
 ) -> ChangeRequest:
     if ctx.role in {"runner", "agent"}:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Human approval is required to merge Change Requests",
-        )
+        raise ApiError(status.HTTP_403_FORBIDDEN, "merge_requires_human")
     cr = await session.scalar(
         select(ChangeRequest).where(
             ChangeRequest.tenant_id == ctx.tenant_id, ChangeRequest.id == cr_id
         )
     )
     if cr is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Change request not found"
-        )
+        raise ApiError(status.HTTP_404_NOT_FOUND, "change_request_not_found")
     if cr.status != "open":
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="CR is not open")
+        raise ApiError(status.HTTP_409_CONFLICT, "change_request_not_open")
 
     try:
         merged_sha = git_svc.merge_branch(
@@ -194,7 +190,7 @@ async def merge_cr(
             message=f"Merge CR: {cr.title}",
         )
     except GitServiceError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise ApiError(status.HTTP_409_CONFLICT, "git_error", message=str(exc)) from exc
 
     cr.status = "merged"
     cr.head_sha = merged_sha

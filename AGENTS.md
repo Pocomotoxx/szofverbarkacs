@@ -38,6 +38,7 @@ Always run the quick check that matches the area you changed (see `.agents/skill
 
 - English is the canonical language of code, docs, agent prompts and skills.
 - Hungarian is a maintained translation: `X.md` ↔ `X.hu.md`. In YAML, human-facing text has an `i18n.hu` block.
+- API errors: raise `ApiError(status, code, **params)` from `app/core/i18n.py`, never a bare `HTTPException(detail="...")`. Every code needs an English and a Hungarian message in `MESSAGES`; the response carries `{"detail", "code"}` localised from `Accept-Language` (English by default).
 - When you change a canonical English document, update its Hungarian counterpart in the same change request, or the i18n check fails.
 
 ## 5. Available skills (`.agents/skills/`)
