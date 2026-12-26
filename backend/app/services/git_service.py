@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import UUID
 
 SAFE_BRANCH_RE = re.compile(r"^[a-zA-Z0-9._/-]+$")
+COMMIT_SHA_PATTERN = r"^[0-9a-fA-F]{7,64}$"
 
 
 class GitServiceError(RuntimeError):
@@ -92,7 +93,12 @@ class LocalGitService:
     def compute_diff(self, tenant_id: UUID, repo_id: UUID, base_sha: str, head_sha: str) -> str:
         """Compute unified diff between two commits inside the tenant's bare repo."""
         bare = self.repo_path(tenant_id, repo_id)
-        return self._run_git(["diff", f"{base_sha}..{head_sha}"], cwd=bare)
+        for sha in (base_sha, head_sha):
+            if not re.fullmatch(COMMIT_SHA_PATTERN, sha):
+                raise GitServiceError(f"Not a commit SHA: {sha!r}")
+        return self._run_git(
+            ["diff", "--end-of-options", f"{base_sha}..{head_sha}", "--"], cwd=bare
+        )
 
     def check_mergeable(
         self, tenant_id: UUID, repo_id: UUID, source_branch: str, target_branch: str = "main"

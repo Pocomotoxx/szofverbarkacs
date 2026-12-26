@@ -17,7 +17,7 @@ Akkor válaszd, ha a fejlesztő a saját gépén lévő kódban akarja megoldani
 1. Hívd meg a `list_work_orders` vagy `get_work_order` toolt a kontextus és `PLAN.md` lekéréséhez.
 2. Foglald le a feladatot a `claim_work_order` hívással (ez `exclusive_branch` lockot kér, hogy háttér-agent ne írja felül a munkádat).
 3. Hozd létre a helyi `wo/<number>-<slug>` branch-et, implementálj (`minimal-clean-change`), majd futtasd a `pre-cr-verification` ellenőrzéseit.
-4. A `factory-mcp` lokális hídon keresztül hívd meg a `submit_change_request` toolt — ez feltölti a diffet/branch-et a SaaS Change Requestbe és elindítja a független `merge-confidence-audit` kört.
+4. Hívd meg a `submit_change_request` toolt (tervezett, még nincs megvalósítva; ne telepíts csomagot a pótlására) — ez feltölti a diffet/branch-et a SaaS Change Requestbe és elindítja a független `merge-confidence-audit` kört.
 5. Várj az audit eredményre (`get_change_request_status`), és szükség esetén javíts, majd engedd el a lockot (`release_lock`) ha befejezted.
 
 ### 2. Dispatch Mode (Az IDE delegál a Szoftvergyárnak)
@@ -31,4 +31,4 @@ Akkor válaszd, ha a fejlesztő a háttérben akarja lefuttatni a feladatot a gy
 - Mindig tartsd tiszteletben a `claim_work_order` lockot: ha egy Work Ordert jelenleg egy háttér-runner zárol, előbb jelezd a felhasználónak, ne írj párhuzamosan ugyanarra a branch-re.
 - A Work Order `origin_key` mezejét kezeld idempotens kulcsként, így újrapróbáláskor nem keletkeznek duplikált taskok.
 
-<!-- i18n-source-sha256: 3d0ac14dc523d878 -->
+<!-- i18n-source-sha256: 8ae3971da057c71c -->

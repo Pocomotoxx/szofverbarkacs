@@ -16,7 +16,7 @@ Choose it when the developer wants to solve the task in their own checkout with 
 1. Call `list_work_orders` or `get_work_order` to fetch context and `PLAN.md`.
 2. Claim the task with `claim_work_order` (this takes an `exclusive_branch` lock so no background agent overwrites your work).
 3. Create the local `wo/<number>-<slug>` branch, implement (`minimal-clean-change`), then run the `pre-cr-verification` checks.
-4. Through the local `factory-mcp` bridge call `submit_change_request`. It uploads the diff/branch into the SaaS Change Request and starts the independent `merge-confidence-audit`.
+4. Call `submit_change_request` (planned tool, not implemented yet; never install a package to emulate it). It uploads the diff/branch into the SaaS Change Request and starts the independent `merge-confidence-audit`.
 5. Wait for the audit result (`get_change_request_status`), fix if needed, and release the lock (`release_lock`) when done.
 
 ### 2. Dispatch Mode (the IDE delegates to the factory)

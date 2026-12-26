@@ -10,7 +10,7 @@ A bilingual (EN/HU), multi-tenant **software factory**: agents plan, implement, 
 
 - [`AGENTS.md`](AGENTS.md) — universal entry point for every coding agent and IDE (invariants, commands, prohibitions).
 - [`CLAUDE.md`](CLAUDE.md) — Claude Code / Cowork pointer to `AGENTS.md` and MCP usage.
-- [`.mcp.json`](.mcp.json) — standard MCP configuration (remote Streamable HTTP + local `factory-mcp` bridge).
+- [`.mcp.json`](.mcp.json) — standard MCP configuration (remote Streamable HTTP; there is no local bridge package yet).
 - `.factory/` — declarative control of the factory:
   - `pipeline.yaml` — the 4-stage production line (`intake` → `implement` → `verify` → `done`), lock rules and model assignment.
   - `agents/` — YAML definitions of the specialised agent roles (triage, implementer, fixer, independent auditor, CR reviewer, sentinel).
@@ -42,10 +42,12 @@ English is canonical. Every `X.md` has a Hungarian `X.hu.md`; YAML human-facing 
 ## Quick start
 
 ```powershell
+cp .env.example .env            # then set FACTORY_SECRET_KEY (32+ chars)
 docker compose up -d postgres redis
 cd backend
 python -m pip install -e ".[dev]"
 python -m pytest -q
+$env:FACTORY_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(48))"
 uvicorn app.main:app --reload   # API on :8000
 
 cd ../frontend

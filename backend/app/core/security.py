@@ -37,9 +37,7 @@ def mint_bearer_token(
     }
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     b64 = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-    sig = hmac.new(
-        settings.secret_key.encode("utf-8"), b64.encode("ascii"), hashlib.sha256
-    ).digest()
+    sig = hmac.new(settings.signing_key(), b64.encode("ascii"), hashlib.sha256).digest()
     sig_b64 = base64.urlsafe_b64encode(sig).rstrip(b"=").decode("ascii")
     return f"{b64}.{sig_b64}"
 
@@ -51,9 +49,7 @@ def verify_bearer_token(token: str) -> TenantContext:
         raise ApiError(status.HTTP_401_UNAUTHORIZED, "token_invalid_format")
 
     b64, sig_b64 = parts
-    expected_sig = hmac.new(
-        settings.secret_key.encode("utf-8"), b64.encode("ascii"), hashlib.sha256
-    ).digest()
+    expected_sig = hmac.new(settings.signing_key(), b64.encode("ascii"), hashlib.sha256).digest()
     expected_b64 = base64.urlsafe_b64encode(expected_sig).rstrip(b"=").decode("ascii")
     if not hmac.compare_digest(sig_b64, expected_b64):
         raise ApiError(status.HTTP_401_UNAUTHORIZED, "token_invalid_signature")

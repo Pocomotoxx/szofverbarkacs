@@ -33,7 +33,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://factory:factory_dev_password@postgres:5432/software_factory
       REDIS_URL: redis://redis:6379/0
       REPOS_ROOT: /data/repos
-      FACTORY_SECRET_KEY: dev-change-me-in-production
+      # The API refuses to start without a key of 32+ characters (see .env.example).
+      FACTORY_SECRET_KEY: ${FACTORY_SECRET_KEY:-}
     ports:
       - "8000:8000"
     volumes:

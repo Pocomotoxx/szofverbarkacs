@@ -2,6 +2,8 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+MIN_SECRET_KEY_LENGTH = 32
+
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
@@ -15,8 +17,16 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     repos_root: Path = Path("./data/repos")
     factory_config_root: Path = Path("..")
-    secret_key: str = "dev-secret-change-me"
+    secret_key: str = ""  # required, no default: set FACTORY_SECRET_KEY
     allow_dev_header_auth: bool = False
+
+    def signing_key(self) -> bytes:
+        """Token signing key. Refuses a missing or short key instead of signing with it."""
+        if len(self.secret_key) < MIN_SECRET_KEY_LENGTH:
+            raise RuntimeError(
+                f"FACTORY_SECRET_KEY must be set to at least {MIN_SECRET_KEY_LENGTH} characters"
+            )
+        return self.secret_key.encode("utf-8")
 
 
 settings = Settings()

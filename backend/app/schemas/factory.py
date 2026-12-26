@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.services.git_service import COMMIT_SHA_PATTERN
+
 
 class RepoCreate(BaseModel):
     slug: str = Field(min_length=2, max_length=128, pattern=r"^[a-z0-9-]+$")
@@ -50,8 +52,8 @@ class ChangeRequestSubmit(BaseModel):
     title: str = Field(min_length=3, max_length=240)
     summary: str = ""
     source_branch: str = Field(min_length=2, max_length=128)
-    base_sha: str = Field(min_length=7, max_length=64)
-    head_sha: str = Field(min_length=7, max_length=64)
+    base_sha: str = Field(pattern=COMMIT_SHA_PATTERN)
+    head_sha: str = Field(pattern=COMMIT_SHA_PATTERN)
 
 
 class ChangeRequestOut(BaseModel):

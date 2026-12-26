@@ -10,7 +10,7 @@ Kétnyelvű (EN/HU), multi-tenant **szoftvergyár**: az agentek egy izolált, em
 
 - [`AGENTS.hu.md`](AGENTS.hu.md) — univerzális belépési pont minden coding agent és IDE számára (invariánsok, parancsok, tiltások).
 - [`CLAUDE.hu.md`](CLAUDE.hu.md) — Claude Code / Cowork mutató az `AGENTS.md`-re és az MCP használatra.
-- [`.mcp.json`](.mcp.json) — szabványos MCP konfiguráció (Remote Streamable HTTP + helyi `factory-mcp` híd).
+- [`.mcp.json`](.mcp.json) — szabványos MCP konfiguráció (Remote Streamable HTTP; helyi híd-csomag még nincs).
 - `.factory/` — a szoftvergyár deklaratív vezérlése:
   - `pipeline.yaml` — a 4 fázisú gyártósor (`intake` → `implement` → `verify` → `done`), lock-szabályok és modell-hozzárendelés.
   - `agents/` — a specializált agent szerepkörök YAML definíciói (triage, implementer, fixer, független auditor, CR reviewer, sentinel).
@@ -42,10 +42,12 @@ A kanonikus nyelv az angol. Minden `X.md`-hez tartozik magyar `X.hu.md`; a YAML 
 ## Gyors indítás
 
 ```powershell
+cp .env.example .env            # majd állítsd be a FACTORY_SECRET_KEY-t (32+ karakter)
 docker compose up -d postgres redis
 cd backend
 python -m pip install -e ".[dev]"
 python -m pytest -q
+$env:FACTORY_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(48))"
 uvicorn app.main:app --reload   # API a :8000-n
 
 cd ../frontend
@@ -54,4 +56,4 @@ npm run dev                     # UI a :5173-on, az /api-t a :8000-re proxyzza
 npm run lint; npm run typecheck; npm test -- --run
 ```
 
-<!-- i18n-source-sha256: 37057c5a90cf4526 -->
+<!-- i18n-source-sha256: f7838fa4fb9899b4 -->
