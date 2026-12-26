@@ -7,10 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_tenant_session
-from app.core.i18n import ApiError
 from app.core.security import TenantContext, get_tenant_context, require_write_role
 from app.models.factory import ChangeRequest, GitRepo, WorkOrder, WorkOrderEvent
 from app.schemas.factory import (
+    AuditReport,
     BranchLockRequest,
     ChangeRequestOut,
     ChangeRequestSubmit,
@@ -167,6 +167,16 @@ async def submit_cr(
     )
 
 
+@router.post("/change-requests/{cr_id}/audit", response_model=ChangeRequestOut)
+async def audit_cr(
+    cr_id: UUID,
+    body: AuditReport,
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    session: Annotated[AsyncSession, Depends(get_tenant_session)],
+) -> ChangeRequest:
+    return await work_order_service.record_audit(session, ctx, cr_id, body)
+
+
 @router.post("/change-requests/{cr_id}/merge", response_model=ChangeRequestOut)
 async def merge_cr(
     cr_id: UUID,
@@ -174,6 +184,4 @@ async def merge_cr(
     session: Annotated[AsyncSession, Depends(get_tenant_session)],
     git_svc: Annotated[LocalGitService, Depends(get_git_service)],
 ) -> ChangeRequest:
-    if ctx.role in {"runner", "agent"}:
-        raise ApiError(status.HTTP_403_FORBIDDEN, "merge_requires_human")
     return await work_order_service.merge_change_request(session, ctx, cr_id, git_svc)

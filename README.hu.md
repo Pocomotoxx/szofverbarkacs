@@ -52,6 +52,23 @@ docker compose exec api python -m app.cli create-token <tenant-id>
 
 Az API `factory_app` néven csatlakozik, amelyre érvényes a Row-Level Security, és szuperfelhasználóval el sem indul. A sémamódosítás a tulajdonos szerepkörrel fut (`python -m app.cli migrate`).
 
+### Szerepkörök és a merge-kapu
+
+Egy token egy szerepkört hordoz: `owner`, `admin`, `developer` (emberek), `ide`, `agent`, `runner` (automatizmusok), `auditor` (csak auditjelentést rögzít) vagy `viewer`.
+
+A Change Request csak akkor egyesíthető, ha mindez teljesül:
+
+- a forráság `wo/<munkarend-szám>-<slug>` alakú, és a beadás óta nem mozdult el;
+- egy `auditor` token nem blokkoló jelentést rögzített ahhoz a headhez (`POST /api/v1/change-requests/{id}/audit`, a formátum a `merge-confidence-audit` rubrikában);
+- az ág nem hoz semmit az auditált `base_sha..head_sha` tartományon kívülről;
+- olyan `owner`, `admin` vagy `developer` hívja a merge-öt, aki sosem adta be. Egyszemélyes használatnál kell egy második felhasználói token.
+
+Automatikus auditor még nincs: a jelentést a gyáron kívülről kell beküldeni.
+
+### MCP
+
+A végpont: `http://127.0.0.1:8000/mcp` (Streamable HTTP). A [`.mcp.json`](.mcp.json) a `FACTORY_API_TOKEN` változót használja; a token csak az `Authorization` fejlécben utazik. Más gépnév esetén állítsd be a `FACTORY_MCP_ALLOWED_HOSTS` változót.
+
 Frontend és tesztek:
 
 ```powershell
@@ -65,4 +82,4 @@ python -m pip install -e ".[dev]"
 python -m pytest -q             # a PostgreSQL-tesztek FACTORY_TEST_ADMIN_DATABASE_URL megadásakor futnak
 ```
 
-<!-- i18n-source-sha256: c312c2cb7a9bc38b -->
+<!-- i18n-source-sha256: 7bbaa07861bbaa7e -->

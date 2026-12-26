@@ -16,6 +16,10 @@ class BranchMovedError(GitServiceError):
     """Raised when the branch tip differs from the reviewed commit."""
 
 
+class UnreviewedRangeError(GitServiceError):
+    """Raised when merging would bring in commits outside the reviewed range."""
+
+
 class LocalGitService:
     """Manages tenant-isolated bare Git repositories, worktrees, diffs, and merges."""
 
@@ -120,6 +124,17 @@ class LocalGitService:
         )
         return proc.returncode == 0
 
+    def _ensure_range_covers(self, bare: Path, base: str, target_branch: str, tip: str) -> None:
+        if not re.fullmatch(COMMIT_SHA_PATTERN, base):
+            raise GitServiceError(f"Not a commit SHA: {base!r}")
+        branch_point = self._run_git(["merge-base", f"refs/heads/{target_branch}", tip], cwd=bare)
+        try:
+            self._run_git(
+                ["merge-base", "--is-ancestor", "--end-of-options", base, branch_point], cwd=bare
+            )
+        except GitServiceError as exc:
+            raise UnreviewedRangeError(f"{base} is after the branch point") from exc
+
     def merge_branch(
         self,
         tenant_id: UUID,
@@ -128,10 +143,12 @@ class LocalGitService:
         expected_sha: str,
         target_branch: str = "main",
         message: str = "Merge Change Request",
+        reviewed_base: str | None = None,
     ) -> str:
         """Merge the reviewed commit of source_branch into target_branch and push to bare.
 
-        Raises BranchMovedError if the branch tip is no longer `expected_sha`.
+        Raises BranchMovedError if the branch tip is no longer `expected_sha`, and
+        UnreviewedRangeError if `reviewed_base` is not at or before the branch point.
         """
         self._validate_branch(source_branch)
         self._validate_branch(target_branch)
@@ -144,6 +161,8 @@ class LocalGitService:
             expected_sha.lower()
         ):
             raise BranchMovedError(f"{source_branch} is at {tip}, reviewed {expected_sha}")
+        if reviewed_base is not None:
+            self._ensure_range_covers(bare, reviewed_base, target_branch, tip)
         merge_dir = bare.parent / f"_merge_{repo_id}_{source_branch.replace('/', '_')}"
         try:
             self._run_git(["clone", "--branch", target_branch, str(bare), str(merge_dir)])

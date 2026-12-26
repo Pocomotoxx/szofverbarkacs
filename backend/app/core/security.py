@@ -12,6 +12,10 @@ from fastapi import Depends, Header, status
 from app.core.config import settings
 from app.core.i18n import ApiError
 
+MERGE_ROLES = frozenset({"owner", "admin", "developer"})  # humans
+WRITE_ROLES = MERGE_ROLES | {"ide", "runner", "agent"}
+ROLES = WRITE_ROLES | {"auditor", "viewer"}  # an auditor only records audit reports
+
 
 @dataclass(frozen=True, slots=True)
 class TenantContext:
@@ -19,7 +23,7 @@ class TenantContext:
 
     tenant_id: UUID
     user_id: UUID
-    role: str  # owner | admin | developer | viewer | runner | ide
+    role: str  # one of ROLES
 
 
 def mint_bearer_token(
@@ -59,6 +63,8 @@ def verify_bearer_token(token: str) -> TenantContext:
         payload = json.loads(base64.urlsafe_b64decode(padded))
         if int(payload.get("exp", 0)) < int(time.time()):
             raise ApiError(status.HTTP_401_UNAUTHORIZED, "token_expired")
+        if payload["role"] not in ROLES:
+            raise ApiError(status.HTTP_401_UNAUTHORIZED, "token_malformed")
         return TenantContext(
             tenant_id=UUID(payload["tid"]),
             user_id=UUID(payload["sub"]),
@@ -74,13 +80,18 @@ async def get_tenant_context(
     authorization: Annotated[str | None, Header()] = None,
 ) -> TenantContext:
     """FastAPI dependency extracting TenantContext strictly from a verified Bearer token."""
+    return context_from_header(authorization)
+
+
+def context_from_header(authorization: str | None) -> TenantContext:
+    """Verify an `Authorization: Bearer ...` header value (REST and MCP)."""
     if not authorization or not authorization.startswith("Bearer "):
         raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth_header_missing")
     return verify_bearer_token(authorization.removeprefix("Bearer ").strip())
 
 
 def require_write_role(ctx: Annotated[TenantContext, Depends(get_tenant_context)]) -> TenantContext:
-    """Reject read-only viewer tokens from mutating endpoints."""
-    if ctx.role == "viewer":
-        raise ApiError(status.HTTP_403_FORBIDDEN, "viewer_cannot_write")
+    """Allow mutations only to the roles in WRITE_ROLES."""
+    if ctx.role not in WRITE_ROLES:
+        raise ApiError(status.HTTP_403_FORBIDDEN, "role_cannot_write")
     return ctx

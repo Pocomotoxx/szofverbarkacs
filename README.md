@@ -52,6 +52,23 @@ docker compose exec api python -m app.cli create-token <tenant-id>
 
 The API connects as `factory_app`, a role that Row-Level Security applies to, and refuses to start with a superuser. Schema changes run as the owner (`python -m app.cli migrate`).
 
+### Roles and the merge gate
+
+Tokens carry one role: `owner`, `admin`, `developer` (people), `ide`, `agent`, `runner` (automation), `auditor` (records audit reports only) or `viewer`.
+
+A Change Request is merged only when all of these hold:
+
+- the source branch is `wo/<order-number>-<slug>` and has not moved since submission;
+- an `auditor` token recorded a non-blocking report for that head (`POST /api/v1/change-requests/{id}/audit`, format in the `merge-confidence-audit` rubric);
+- the branch adds nothing outside the audited `base_sha..head_sha` range;
+- an `owner`, `admin` or `developer` who never submitted it calls the merge. A single-person setup needs a second user token.
+
+There is no automatic auditor yet: something outside the factory has to post the report.
+
+### MCP
+
+The endpoint is `http://127.0.0.1:8000/mcp` (Streamable HTTP). Set `FACTORY_API_TOKEN` for [`.mcp.json`](.mcp.json); the token travels in the `Authorization` header only. Under another host name, set `FACTORY_MCP_ALLOWED_HOSTS`.
+
 Frontend and tests:
 
 ```powershell

@@ -126,6 +126,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/change-requests/{cr_id}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Audit Cr */
+        post: operations["audit_cr_api_v1_change_requests__cr_id__audit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/change-requests/{cr_id}/merge": {
         parameters: {
             query?: never;
@@ -147,6 +164,79 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AuditDimensions */
+        AuditDimensions: {
+            /**
+             * Correctness
+             * @enum {string}
+             */
+            correctness: "pass" | "warn" | "fail";
+            /**
+             * Tenant Security
+             * @enum {string}
+             */
+            tenant_security: "pass" | "warn" | "fail";
+            /**
+             * Performance
+             * @enum {string}
+             */
+            performance: "pass" | "warn" | "fail";
+            /**
+             * Reversibility
+             * @enum {string}
+             */
+            reversibility: "pass" | "warn" | "fail";
+            /**
+             * Scope Adherence
+             * @enum {string}
+             */
+            scope_adherence: "pass" | "warn" | "fail";
+        };
+        /** AuditFinding */
+        AuditFinding: {
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "critical" | "warning" | "info";
+            /** Dimension */
+            dimension: string;
+            /**
+             * File
+             * @default
+             */
+            file: string;
+            /** Line */
+            line?: number | null;
+            /** Title */
+            title: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+        };
+        /**
+         * AuditReport
+         * @description The merge_confidence report of `.agents/skills/merge-confidence-audit`.
+         */
+        AuditReport: {
+            /** Head Sha */
+            head_sha: string;
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "high" | "medium" | "low";
+            /**
+             * Ship Recommendation
+             * @enum {string}
+             */
+            ship_recommendation: "approve" | "review_carefully" | "request_changes";
+            dimensions: components["schemas"]["AuditDimensions"];
+            /** Findings */
+            findings?: components["schemas"]["AuditFinding"][];
+        };
         /** BranchLockRequest */
         BranchLockRequest: {
             /** Holder Kind */
@@ -638,6 +728,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ChangeRequestSubmit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    audit_cr_api_v1_change_requests__cr_id__audit_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                cr_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuditReport"];
             };
         };
         responses: {

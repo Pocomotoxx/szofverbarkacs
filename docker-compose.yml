@@ -50,6 +50,8 @@ services:
       FACTORY_REPOS_ROOT: /data/repos
       # The API refuses to start without a key of 32+ characters (see .env.example).
       FACTORY_SECRET_KEY: ${FACTORY_SECRET_KEY:-}
+      # Passed through only when set; needed if clients use another host name than localhost.
+      FACTORY_MCP_ALLOWED_HOSTS:
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

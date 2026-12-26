@@ -1,22 +1,38 @@
 from uuid import UUID
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import get_session_factory, set_postgres_tenant_rls
-from app.core.security import verify_bearer_token
+from app.core.security import TenantContext, context_from_header, require_write_role
 from app.models.factory import ChangeRequest, WorkOrder
 from app.services import work_order_service
 from app.services.git_service import LocalGitService
 
-mcp = FastMCP("software-factory")
+# Stateless: every call carries its own Authorization header, so no server-side session.
+mcp = FastMCP(
+    "software-factory",
+    stateless_http=True,
+    json_response=True,
+    transport_security=TransportSecuritySettings(
+        allowed_hosts=settings.mcp_allowed_hosts,
+        allowed_origins=[f"http://{host}" for host in settings.mcp_allowed_hosts],
+    ),
+)
+
+
+def _auth(mcp_ctx: Context) -> TenantContext:
+    """The token comes from the HTTP header, never from a tool argument (transcripts)."""
+    request = mcp_ctx.request_context.request
+    return context_from_header(request.headers.get("authorization") if request else None)
 
 
 @mcp.tool()
-async def list_work_orders(token: str, state: str | None = None) -> list[dict]:
+async def list_work_orders(mcp_ctx: Context, state: str | None = None) -> list[dict]:
     """List Work Orders for the authenticated tenant."""
-    ctx = verify_bearer_token(token)
+    ctx = _auth(mcp_ctx)
     async with get_session_factory()() as session:
         await set_postgres_tenant_rls(session, str(ctx.tenant_id))
         stmt = select(WorkOrder).where(WorkOrder.tenant_id == ctx.tenant_id)
@@ -35,23 +51,20 @@ async def list_work_orders(token: str, state: str | None = None) -> list[dict]:
         ]
 
 
-def _verify_write_ctx(token: str):
-    ctx = verify_bearer_token(token)
-    if ctx.role == "viewer":
-        raise PermissionError("Viewer role cannot perform write operations")
-    return ctx
+def _auth_write(mcp_ctx: Context) -> TenantContext:
+    return require_write_role(_auth(mcp_ctx))
 
 
 @mcp.tool()
 async def create_work_order(
-    token: str,
+    mcp_ctx: Context,
     repo_id: str,
     title: str,
     description: str = "",
     origin_key: str | None = None,
 ) -> dict:
     """Create a Draft Work Order idempotently by origin_key."""
-    ctx = _verify_write_ctx(token)
+    ctx = _auth_write(mcp_ctx)
     async with get_session_factory()() as session:
         async with session.begin():
             await set_postgres_tenant_rls(session, str(ctx.tenant_id))
@@ -67,9 +80,9 @@ async def create_work_order(
 
 
 @mcp.tool()
-async def claim_work_order(token: str, work_order_id: str, ide_client: str = "ide") -> dict:
+async def claim_work_order(mcp_ctx: Context, work_order_id: str, ide_client: str = "ide") -> dict:
     """Acquire an exclusive branch lock so an IDE agent can work without runner collisions."""
-    ctx = _verify_write_ctx(token)
+    ctx = _auth_write(mcp_ctx)
     async with get_session_factory()() as session:
         async with session.begin():
             await set_postgres_tenant_rls(session, str(ctx.tenant_id))
@@ -80,9 +93,9 @@ async def claim_work_order(token: str, work_order_id: str, ide_client: str = "id
 
 
 @mcp.tool()
-async def release_lock(token: str, work_order_id: str, ide_client: str = "ide") -> dict:
+async def release_lock(mcp_ctx: Context, work_order_id: str, ide_client: str = "ide") -> dict:
     """Release an exclusive branch lock held by the IDE."""
-    ctx = _verify_write_ctx(token)
+    ctx = _auth_write(mcp_ctx)
     async with get_session_factory()() as session:
         async with session.begin():
             await set_postgres_tenant_rls(session, str(ctx.tenant_id))
@@ -93,9 +106,9 @@ async def release_lock(token: str, work_order_id: str, ide_client: str = "ide") 
 
 
 @mcp.tool()
-async def get_cr_diff(token: str, change_request_id: str) -> dict:
+async def get_cr_diff(mcp_ctx: Context, change_request_id: str) -> dict:
     """Fetch the unified diff and merge-confidence status of an internal Change Request."""
-    ctx = verify_bearer_token(token)
+    ctx = _auth(mcp_ctx)
     async with get_session_factory()() as session:
         await set_postgres_tenant_rls(session, str(ctx.tenant_id))
         cr = await session.scalar(

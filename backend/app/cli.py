@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import command
 from app.core.config import settings
-from app.core.security import mint_bearer_token
+from app.core.security import ROLES, mint_bearer_token
 from app.models.factory import Tenant
 
 ROLE_NAME_PATTERN = r"[a-z_][a-z0-9_]{0,62}"
@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> None:
     token = commands.add_parser("create-token", help="print a signed API token")
     token.add_argument("tenant_id", type=uuid.UUID)
     token.add_argument("--user", type=uuid.UUID, default=None)
-    token.add_argument("--role", default="developer", choices=["owner", "developer", "viewer"])
+    token.add_argument("--role", default="developer", choices=sorted(ROLES))
     token.add_argument("--ttl", type=int, default=3600, help="seconds")
     args = parser.parse_args(argv)
 

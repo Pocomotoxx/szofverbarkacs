@@ -9,6 +9,8 @@ description: How IDE agents (Antigravity, Codex, Claude Cowork) use the Software
 
 Use this skill when you connect from a developer IDE (**Antigravity**, **Codex**, **Claude Cowork**) to the Software Factory MCP server (`.mcp.json`).
 
+The tools take no token argument: the server reads the `Authorization` header that `.mcp.json` sends. Never put a token into a tool call or a prompt.
+
 ## Two collaboration modes
 
 ### 1. Pull Mode (the IDE works on the local Git repo)

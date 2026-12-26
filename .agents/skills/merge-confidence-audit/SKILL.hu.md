@@ -24,5 +24,6 @@ Független auditorként értékeled a Change Requestet (`base_sha..head_sha`) az
 4. **Kimenet publikálása**:
    - Ha bármely szükséges adat (diff vagy tesztriport) hiányzik, **ne** adj ki „high” minősítést részleges bizonyítékból — jelentsd a hiányt (`low` / blocker).
    - Publikáld a `audit-rubric.md` szerinti `merge_confidence` JSON jelentést (`head_sha`-val!) és a tömör magyar nyelvű összefoglalót.
+   - A jelentést `auditor` tokennel rögzítsd: `POST /api/v1/change-requests/{id}/audit`. Enélkül a Change Request nem egyesíthető.
 
-<!-- i18n-source-sha256: e6114f435141c630 -->
+<!-- i18n-source-sha256: 38532433d0c68f86 -->

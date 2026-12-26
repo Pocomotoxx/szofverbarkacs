@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.i18n import ApiError
-from app.core.security import TenantContext
+from app.core.security import MERGE_ROLES, TenantContext
 from app.models.factory import (
     BranchLock,
     ChangeRequest,
@@ -17,7 +17,13 @@ from app.models.factory import (
     WorkOrderEvent,
     utcnow,
 )
-from app.services.git_service import BranchMovedError, GitServiceError, LocalGitService
+from app.schemas.factory import AuditReport
+from app.services.git_service import (
+    BranchMovedError,
+    GitServiceError,
+    LocalGitService,
+    UnreviewedRangeError,
+)
 
 VALID_TRANSITIONS: dict[str, set[str]] = {
     "draft": {"ready", "closed"},
@@ -35,6 +41,66 @@ CLOSE_RESULTS_BY_FROM_STATE: dict[str, set[str]] = {
 }
 
 
+def _actor_kind(role: str) -> str:
+    if role == "ide":
+        return "ide"
+    return "agent" if role in {"runner", "agent", "auditor"} else "human"
+
+
+async def has_submitted(session: AsyncSession, ctx: TenantContext, work_order_id: UUID) -> bool:
+    """Whether this user ever submitted or updated a Change Request of the Work Order."""
+    event_id = await session.scalar(
+        select(WorkOrderEvent.id)
+        .where(
+            WorkOrderEvent.tenant_id == ctx.tenant_id,
+            WorkOrderEvent.work_order_id == work_order_id,
+            WorkOrderEvent.event_type.in_(["cr.opened", "cr.updated"]),
+            WorkOrderEvent.actor_id == str(ctx.user_id),
+        )
+        .limit(1)
+    )
+    return event_id is not None
+
+
+def audit_blocks(report: dict) -> bool:
+    return (
+        report["confidence"] == "low"
+        or report["ship_recommendation"] == "request_changes"
+        or "fail" in report["dimensions"].values()
+        or any(f["severity"] == "critical" for f in report["findings"])
+    )
+
+
+async def record_audit(
+    session: AsyncSession, ctx: TenantContext, cr_id: UUID, report: AuditReport
+) -> ChangeRequest:
+    """Attach the independent audit of the current head to an open Change Request."""
+    if ctx.role != "auditor":
+        raise ApiError(status.HTTP_403_FORBIDDEN, "audit_requires_auditor")
+    cr = await session.scalar(
+        select(ChangeRequest)
+        .where(ChangeRequest.tenant_id == ctx.tenant_id, ChangeRequest.id == cr_id)
+        .with_for_update()
+    )
+    if cr is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "change_request_not_found")
+    if cr.status != "open":
+        raise ApiError(status.HTTP_409_CONFLICT, "change_request_not_open")
+    if await has_submitted(session, ctx, cr.work_order_id):
+        raise ApiError(status.HTTP_403_FORBIDDEN, "self_audit_forbidden")
+    if report.head_sha.lower() != cr.head_sha.lower():
+        raise ApiError(status.HTTP_409_CONFLICT, "audit_stale")
+    cr.confidence = report.model_dump()
+    await append_event(
+        session,
+        ctx,
+        cr.work_order_id,
+        "cr.audited",
+        {"cr_id": str(cr.id), "head_sha": cr.head_sha, "confidence": report.confidence},
+    )
+    return cr
+
+
 async def append_event(
     session: AsyncSession,
     ctx: TenantContext,
@@ -47,7 +113,7 @@ async def append_event(
         tenant_id=ctx.tenant_id,
         work_order_id=work_order_id,
         event_type=event_type,
-        actor_kind=ctx.role if ctx.role in {"ide", "runner"} else "human",
+        actor_kind=_actor_kind(ctx.role),
         actor_id=str(ctx.user_id),
         payload=payload,
     )
@@ -288,6 +354,10 @@ async def submit_change_request(
     if order is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "work_order_not_found")
     await ensure_not_locked_by_other(session, ctx, work_order_id)
+    if not source_branch.startswith(f"wo/{order.number}-"):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, "branch_name_invalid", number=order.number
+        )
     target_branch = await session.scalar(
         select(GitRepo.default_branch).where(
             GitRepo.tenant_id == ctx.tenant_id, GitRepo.id == order.repo_id
@@ -321,6 +391,7 @@ async def submit_change_request(
         cr.source_branch = source_branch
         cr.base_sha = base_sha
         cr.head_sha = head_sha
+        cr.confidence = None  # an audit is only valid for what was submitted
         event_type = "cr.updated"
 
     await session.flush()
@@ -337,7 +408,9 @@ async def submit_change_request(
 async def merge_change_request(
     session: AsyncSession, ctx: TenantContext, cr_id: UUID, git_svc: LocalGitService
 ) -> ChangeRequest:
-    """Merge the reviewed commit. All checks and DB writes precede the git push."""
+    """Merge the audited commit. All checks and DB writes precede the git push."""
+    if ctx.role not in MERGE_ROLES:
+        raise ApiError(status.HTTP_403_FORBIDDEN, "merge_requires_human")
     cr = await session.scalar(
         select(ChangeRequest)
         .where(ChangeRequest.tenant_id == ctx.tenant_id, ChangeRequest.id == cr_id)
@@ -356,6 +429,12 @@ async def merge_change_request(
         raise ApiError(status.HTTP_404_NOT_FOUND, "work_order_not_found")
     if "completed" not in CLOSE_RESULTS_BY_FROM_STATE.get(order.state, set()):
         raise ApiError(status.HTTP_409_CONFLICT, "merge_invalid_state", state=order.state)
+    if await has_submitted(session, ctx, order.id):
+        raise ApiError(status.HTTP_403_FORBIDDEN, "self_merge_forbidden")
+    if cr.confidence is None or cr.confidence["head_sha"].lower() != cr.head_sha.lower():
+        raise ApiError(status.HTTP_409_CONFLICT, "audit_missing")
+    if audit_blocks(cr.confidence):
+        raise ApiError(status.HTTP_409_CONFLICT, "audit_blocking")
 
     cr.status = "merged"
     await transition_work_order(session, ctx, order.id, "closed", result="completed")
@@ -370,9 +449,12 @@ async def merge_change_request(
             cr.head_sha,
             cr.target_branch,
             message=f"Merge CR: {cr.title}",
+            reviewed_base=cr.base_sha,
         )
     except BranchMovedError as exc:
         raise ApiError(status.HTTP_409_CONFLICT, "branch_moved") from exc
+    except UnreviewedRangeError as exc:
+        raise ApiError(status.HTTP_409_CONFLICT, "audit_range_incomplete") from exc
     except GitServiceError as exc:
         raise ApiError(status.HTTP_409_CONFLICT, "git_error", message=str(exc)) from exc
     await append_event(

@@ -10,6 +10,8 @@ description: >-
 
 Akkor használd ezt a skillt, amikor egy fejlesztői IDE-ből (**Antigravity**, **Codex**, **Claude Cowork**) csatlakozol a Szoftvergyár MCP szerveréhez (`.mcp.json`).
 
+Az eszközöknek nincs token paraméterük: a szerver a `.mcp.json` által küldött `Authorization` fejlécet olvassa. Tokent soha ne írj eszközhívásba vagy promptba.
+
 ## Két együttműködési mód
 
 ### 1. Pull Mode (Az IDE dolgozik a lokális Git repón)
@@ -31,4 +33,4 @@ Akkor válaszd, ha a fejlesztő a háttérben akarja lefuttatni a feladatot a gy
 - Mindig tartsd tiszteletben a `claim_work_order` lockot: ha egy Work Ordert jelenleg egy háttér-runner zárol, előbb jelezd a felhasználónak, ne írj párhuzamosan ugyanarra a branch-re.
 - A Work Order `origin_key` mezejét kezeld idempotens kulcsként, így újrapróbáláskor nem keletkeznek duplikált taskok.
 
-<!-- i18n-source-sha256: 8ae3971da057c71c -->
+<!-- i18n-source-sha256: b032300612a60a82 -->

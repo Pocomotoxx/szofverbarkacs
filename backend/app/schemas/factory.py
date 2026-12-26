@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -48,10 +49,41 @@ class WorkOrderOut(BaseModel):
     created_at: datetime
 
 
+BRANCH_PATTERN = r"^wo/[0-9]+-[a-z0-9]+(-[a-z0-9]+)*$"
+Verdict = Literal["pass", "warn", "fail"]
+
+
+class AuditDimensions(BaseModel):
+    correctness: Verdict
+    tenant_security: Verdict
+    performance: Verdict
+    reversibility: Verdict
+    scope_adherence: Verdict
+
+
+class AuditFinding(BaseModel):
+    severity: Literal["critical", "warning", "info"]
+    dimension: str
+    file: str = ""
+    line: int | None = None
+    title: str
+    detail: str = ""
+
+
+class AuditReport(BaseModel):
+    """The merge_confidence report of `.agents/skills/merge-confidence-audit`."""
+
+    head_sha: str = Field(pattern=COMMIT_SHA_PATTERN)
+    confidence: Literal["high", "medium", "low"]
+    ship_recommendation: Literal["approve", "review_carefully", "request_changes"]
+    dimensions: AuditDimensions
+    findings: list[AuditFinding] = Field(default_factory=list, max_length=200)
+
+
 class ChangeRequestSubmit(BaseModel):
     title: str = Field(min_length=3, max_length=240)
     summary: str = ""
-    source_branch: str = Field(min_length=2, max_length=128)
+    source_branch: str = Field(max_length=128, pattern=BRANCH_PATTERN)
     base_sha: str = Field(pattern=COMMIT_SHA_PATTERN)
     head_sha: str = Field(pattern=COMMIT_SHA_PATTERN)
 

@@ -151,7 +151,24 @@ async def test_order_to_merge_on_postgres(app_engine: AsyncEngine, tmp_path: Pat
             for state in ("ready", "running"):
                 assert (await client.patch(f"{url}/status", json={"state": state})).is_success
 
-            merged = await client.post(f"/api/v1/change-requests/{cr.json()['id']}/merge")
+            def as_new(role: str) -> dict[str, str]:
+                return {"Authorization": f"Bearer {mint_bearer_token(tenant, uuid4(), role)}"}
+
+            cr_url = f"/api/v1/change-requests/{cr.json()['id']}"
+            dimensions = ("correctness", "tenant_security", "performance", "reversibility")
+            audited = await client.post(
+                f"{cr_url}/audit",
+                headers=as_new("auditor"),
+                json={
+                    "head_sha": head,
+                    "confidence": "high",
+                    "ship_recommendation": "approve",
+                    "dimensions": dict.fromkeys((*dimensions, "scope_adherence"), "pass"),
+                },
+            )
+            assert audited.status_code == 200, audited.text
+
+            merged = await client.post(f"{cr_url}/merge", headers=as_new("developer"))
 
             assert merged.status_code == 200, merged.text
             assert (await client.delete(f"{url}/claim?holder_id=ide")).status_code == 204

@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     secret_key: str = ""  # required, no default: set FACTORY_SECRET_KEY
     allow_dev_header_auth: bool = False
     branch_lock_ttl_seconds: int = 3600
+    # Host headers the MCP endpoint accepts (DNS rebinding protection), as a JSON list.
+    mcp_allowed_hosts: list[str] = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
 
     def signing_key(self) -> bytes:
         """Token signing key. Refuses a missing or short key instead of signing with it."""

@@ -26,3 +26,4 @@ As an independent auditor you assess the Change Request (`base_sha..head_sha`) b
 4. **Publish the output**:
    - If any required input (diff or test report) is missing, **do not** give a `high` rating from partial evidence. Report the gap (`low` / blocker).
    - Publish the `merge_confidence` JSON report per `audit-rubric.md` (including `head_sha`) and a concise summary.
+   - Record the report with `POST /api/v1/change-requests/{id}/audit` using an `auditor` token. Without it the Change Request cannot be merged.
