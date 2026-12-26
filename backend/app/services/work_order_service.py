@@ -47,15 +47,17 @@ def _actor_kind(role: str) -> str:
     return "agent" if role in {"runner", "agent", "auditor"} else "human"
 
 
-async def has_submitted(session: AsyncSession, ctx: TenantContext, work_order_id: UUID) -> bool:
-    """Whether this user ever submitted or updated a Change Request of the Work Order."""
+async def has_submitted(
+    session: AsyncSession, ctx: TenantContext, work_order_id: UUID, user_id: UUID
+) -> bool:
+    """Whether the user ever submitted or updated a Change Request of the Work Order."""
     event_id = await session.scalar(
         select(WorkOrderEvent.id)
         .where(
             WorkOrderEvent.tenant_id == ctx.tenant_id,
             WorkOrderEvent.work_order_id == work_order_id,
             WorkOrderEvent.event_type.in_(["cr.opened", "cr.updated"]),
-            WorkOrderEvent.actor_id == str(ctx.user_id),
+            WorkOrderEvent.actor_id == str(user_id),
         )
         .limit(1)
     )
@@ -86,7 +88,7 @@ async def record_audit(
         raise ApiError(status.HTTP_404_NOT_FOUND, "change_request_not_found")
     if cr.status != "open":
         raise ApiError(status.HTTP_409_CONFLICT, "change_request_not_open")
-    if await has_submitted(session, ctx, cr.work_order_id):
+    if await has_submitted(session, ctx, cr.work_order_id, ctx.user_id):
         raise ApiError(status.HTTP_403_FORBIDDEN, "self_audit_forbidden")
     if report.head_sha.lower() != cr.head_sha.lower():
         raise ApiError(status.HTTP_409_CONFLICT, "audit_stale")
@@ -334,6 +336,21 @@ async def release_branch_lock(
     )
 
 
+async def release_author_lock(
+    session: AsyncSession, ctx: TenantContext, work_order_id: UUID
+) -> None:
+    """Merging ends the author's work, so their lock must not block the reviewer.
+
+    A lock held by anyone who did not submit the Change Request still blocks the merge.
+    """
+    lock = await active_lock(session, ctx, work_order_id)
+    if lock is None or not await has_submitted(session, ctx, work_order_id, lock.holder_user_id):
+        return
+    await session.delete(lock)
+    await session.flush()
+    await append_event(session, ctx, work_order_id, "lock.released", {"holder_id": lock.holder_id})
+
+
 async def submit_change_request(
     session: AsyncSession,
     ctx: TenantContext,
@@ -429,13 +446,14 @@ async def merge_change_request(
         raise ApiError(status.HTTP_404_NOT_FOUND, "work_order_not_found")
     if "completed" not in CLOSE_RESULTS_BY_FROM_STATE.get(order.state, set()):
         raise ApiError(status.HTTP_409_CONFLICT, "merge_invalid_state", state=order.state)
-    if await has_submitted(session, ctx, order.id):
+    if await has_submitted(session, ctx, order.id, ctx.user_id):
         raise ApiError(status.HTTP_403_FORBIDDEN, "self_merge_forbidden")
     if cr.confidence is None or cr.confidence["head_sha"].lower() != cr.head_sha.lower():
         raise ApiError(status.HTTP_409_CONFLICT, "audit_missing")
     if audit_blocks(cr.confidence):
         raise ApiError(status.HTTP_409_CONFLICT, "audit_blocking")
 
+    await release_author_lock(session, ctx, order.id)
     cr.status = "merged"
     await transition_work_order(session, ctx, order.id, "closed", result="completed")
     await session.flush()

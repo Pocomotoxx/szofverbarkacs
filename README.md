@@ -61,7 +61,7 @@ A Change Request is merged only when all of these hold:
 - the source branch is `wo/<order-number>-<slug>` and has not moved since submission;
 - an `auditor` token recorded a non-blocking report for that head (`POST /api/v1/change-requests/{id}/audit`, format in the `merge-confidence-audit` rubric);
 - the branch adds nothing outside the audited `base_sha..head_sha` range;
-- an `owner`, `admin` or `developer` who never submitted it calls the merge. A single-person setup needs a second user token.
+- an `owner`, `admin` or `developer` who never submitted it calls the merge. A single-person setup needs a second user token. The author's branch lock is released by the merge; a lock held by anyone else blocks it.
 
 There is no automatic auditor yet: something outside the factory has to post the report.
 

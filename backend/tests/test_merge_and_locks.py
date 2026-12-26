@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import app.mcp_server as mcp_server
@@ -177,6 +177,29 @@ async def test_reviewed_commit_is_merged(factory: Factory) -> None:
     assert (res.status_code, res.json()["status"]) == (200, "merged")
     assert git(Path(bare), "show", "main:f.txt") == "reviewed"
     assert (await merge(factory, cr, reviewer)).status_code == 409
+
+
+@pytest.mark.parametrize(("locked_by_author", "status"), [(True, 200), (False, 409)])
+async def test_only_the_authors_lock_yields_to_a_merge(
+    factory: Factory, locked_by_author: bool, status: int
+) -> None:
+    author = uuid4()
+    order, cr, bare, work = await open_cr(factory, author)
+    await set_state(factory, order, author, "ready", "running")
+    assert (await audit(factory, cr, work)).status_code == 200
+    holder = author if locked_by_author else uuid4()
+    url = f"/api/v1/orders/{order}/claim"
+    claim = {"holder_kind": "ide", "holder_id": "ide"}
+    assert (await factory.client.post(url, json=claim, headers=factory.headers(holder))).is_success
+    before = git(Path(bare), "rev-parse", "main")
+
+    res = await merge(factory, cr, uuid4())
+
+    assert res.status_code == status, res.text
+    assert (git(Path(bare), "rev-parse", "main") == before) is (status == 409)
+    async with factory.sessions() as session:
+        locks = len(list(await session.scalars(select(BranchLock))))
+    assert locks == (0 if locked_by_author else 1)
 
 
 async def test_only_an_independent_human_can_merge(factory: Factory) -> None:

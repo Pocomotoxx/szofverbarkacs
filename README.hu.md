@@ -61,7 +61,7 @@ A Change Request csak akkor egyesíthető, ha mindez teljesül:
 - a forráság `wo/<munkarend-szám>-<slug>` alakú, és a beadás óta nem mozdult el;
 - egy `auditor` token nem blokkoló jelentést rögzített ahhoz a headhez (`POST /api/v1/change-requests/{id}/audit`, a formátum a `merge-confidence-audit` rubrikában);
 - az ág nem hoz semmit az auditált `base_sha..head_sha` tartományon kívülről;
-- olyan `owner`, `admin` vagy `developer` hívja a merge-öt, aki sosem adta be. Egyszemélyes használatnál kell egy második felhasználói token.
+- olyan `owner`, `admin` vagy `developer` hívja a merge-öt, aki sosem adta be. Egyszemélyes használatnál kell egy második felhasználói token. A beadó ágzárát a merge feloldja; másvalaki zárja megakadályozza.
 
 Automatikus auditor még nincs: a jelentést a gyáron kívülről kell beküldeni.
 
@@ -82,4 +82,4 @@ python -m pip install -e ".[dev]"
 python -m pytest -q             # a PostgreSQL-tesztek FACTORY_TEST_ADMIN_DATABASE_URL megadásakor futnak
 ```
 
-<!-- i18n-source-sha256: 7bbaa07861bbaa7e -->
+<!-- i18n-source-sha256: 957b98fe577e479f -->
