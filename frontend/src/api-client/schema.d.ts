@@ -102,7 +102,8 @@ export interface paths {
         put?: never;
         /** Claim Order Lock */
         post: operations["claim_order_lock_api_v1_orders__order_id__claim_post"];
-        delete?: never;
+        /** Release Order Lock */
+        delete: operations["release_order_lock_api_v1_orders__order_id__claim_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -578,6 +579,39 @@ export interface operations {
                         [key: string]: string;
                     };
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_order_lock_api_v1_orders__order_id__claim_delete: {
+        parameters: {
+            query: {
+                holder_id: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

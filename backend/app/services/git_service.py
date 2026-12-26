@@ -12,6 +12,10 @@ class GitServiceError(RuntimeError):
     """Raised when a local Git operation fails or violates path safety."""
 
 
+class BranchMovedError(GitServiceError):
+    """Raised when the branch tip differs from the reviewed commit."""
+
+
 class LocalGitService:
     """Manages tenant-isolated bare Git repositories, worktrees, diffs, and merges."""
 
@@ -121,20 +125,32 @@ class LocalGitService:
         tenant_id: UUID,
         repo_id: UUID,
         source_branch: str,
+        expected_sha: str,
         target_branch: str = "main",
         message: str = "Merge Change Request",
     ) -> str:
-        """Merge source_branch into target_branch in an ephemeral worktree and push to bare."""
+        """Merge the reviewed commit of source_branch into target_branch and push to bare.
+
+        Raises BranchMovedError if the branch tip is no longer `expected_sha`.
+        """
         self._validate_branch(source_branch)
         self._validate_branch(target_branch)
         bare = self.repo_path(tenant_id, repo_id)
+        tip = self._run_git(
+            ["rev-parse", "--verify", "--end-of-options", f"refs/heads/{source_branch}^{{commit}}"],
+            cwd=bare,
+        )
+        if not re.fullmatch(COMMIT_SHA_PATTERN, expected_sha) or not tip.startswith(
+            expected_sha.lower()
+        ):
+            raise BranchMovedError(f"{source_branch} is at {tip}, reviewed {expected_sha}")
         merge_dir = bare.parent / f"_merge_{repo_id}_{source_branch.replace('/', '_')}"
         try:
             self._run_git(["clone", "--branch", target_branch, str(bare), str(merge_dir)])
             self._run_git(["config", "user.name", "Factory Merge"], cwd=merge_dir)
             self._run_git(["config", "user.email", "merge@local"], cwd=merge_dir)
             self._run_git(
-                ["merge", "--no-ff", f"origin/{source_branch}", "-m", message],
+                ["merge", "--no-ff", tip, "-m", message],
                 cwd=merge_dir,
             )
             merged_sha = self._run_git(["rev-parse", "HEAD"], cwd=merge_dir)

@@ -1,17 +1,23 @@
+from datetime import UTC, timedelta
 from uuid import UUID
 
 from fastapi import status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.i18n import ApiError
 from app.core.security import TenantContext
 from app.models.factory import (
     BranchLock,
     ChangeRequest,
+    GitRepo,
     WorkOrder,
     WorkOrderEvent,
+    utcnow,
 )
+from app.services.git_service import BranchMovedError, GitServiceError, LocalGitService
 
 VALID_TRANSITIONS: dict[str, set[str]] = {
     "draft": {"ready", "closed"},
@@ -58,6 +64,12 @@ async def create_work_order(
     origin_key: str | None = None,
 ) -> tuple[WorkOrder, bool]:
     """Create a draft Work Order idempotently by origin_key. Returns (order, created)."""
+    # Foreign keys bypass RLS, so ownership of the repository is checked here for every caller.
+    repo = await session.scalar(
+        select(GitRepo).where(GitRepo.tenant_id == ctx.tenant_id, GitRepo.id == repo_id)
+    )
+    if repo is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "repo_not_found")
     if origin_key:
         existing = await session.scalar(
             select(WorkOrder).where(
@@ -105,6 +117,7 @@ async def transition_work_order(
     )
     if order is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "work_order_not_found")
+    await ensure_not_locked_by_other(session, ctx, work_order_id)
 
     if to_state not in VALID_TRANSITIONS.get(order.state, set()):
         raise ApiError(
@@ -139,6 +152,46 @@ async def transition_work_order(
     return order
 
 
+async def active_lock(
+    session: AsyncSession, ctx: TenantContext, work_order_id: UUID
+) -> BranchLock | None:
+    """Return the unexpired lock of a Work Order; an expired one is removed."""
+    lock = await session.scalar(
+        select(BranchLock).where(
+            BranchLock.tenant_id == ctx.tenant_id,
+            BranchLock.work_order_id == work_order_id,
+        )
+    )
+    if lock is None:
+        return None
+    acquired = lock.acquired_at
+    if acquired.tzinfo is None:  # SQLite drops the zone; values are stored in UTC
+        acquired = acquired.replace(tzinfo=UTC)
+    if utcnow() - acquired < timedelta(seconds=settings.branch_lock_ttl_seconds):
+        return lock
+    await session.delete(lock)
+    await session.flush()
+    return None
+
+
+def _lock_held(lock: BranchLock) -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "lock_held",
+        holder_kind=lock.holder_kind,
+        holder_id=lock.holder_id,
+    )
+
+
+async def ensure_not_locked_by_other(
+    session: AsyncSession, ctx: TenantContext, work_order_id: UUID
+) -> None:
+    """Reject writes to a Work Order that another user has locked."""
+    lock = await active_lock(session, ctx, work_order_id)
+    if lock is not None and lock.holder_user_id != ctx.user_id:
+        raise _lock_held(lock)
+
+
 async def acquire_branch_lock(
     session: AsyncSession,
     ctx: TenantContext,
@@ -146,30 +199,42 @@ async def acquire_branch_lock(
     holder_kind: str,
     holder_id: str,
 ) -> BranchLock:
-    """Acquire an exclusive branch lock for an IDE or agent; raise 409 if held by another."""
-    existing = await session.scalar(
-        select(BranchLock).where(
-            BranchLock.tenant_id == ctx.tenant_id,
-            BranchLock.work_order_id == work_order_id,
+    """Acquire or refresh the exclusive branch lock; raise 409 if held by another."""
+    order_exists = await session.scalar(
+        select(WorkOrder.id).where(
+            WorkOrder.tenant_id == ctx.tenant_id, WorkOrder.id == work_order_id
         )
     )
+    if order_exists is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "work_order_not_found")
+
+    existing = await active_lock(session, ctx, work_order_id)
     if existing is not None:
-        if existing.holder_kind == holder_kind and existing.holder_id == holder_id:
-            return existing
-        raise ApiError(
-            status.HTTP_409_CONFLICT,
-            "lock_held",
-            holder_kind=existing.holder_kind,
-            holder_id=existing.holder_id,
+        same_holder = (existing.holder_user_id, existing.holder_kind, existing.holder_id) == (
+            ctx.user_id,
+            holder_kind,
+            holder_id,
         )
+        if not same_holder:
+            raise _lock_held(existing)
+        existing.acquired_at = utcnow()
+        return existing
 
     lock = BranchLock(
         tenant_id=ctx.tenant_id,
         work_order_id=work_order_id,
         holder_kind=holder_kind,
         holder_id=holder_id,
+        holder_user_id=ctx.user_id,
     )
-    session.add(lock)
+    try:
+        async with session.begin_nested():
+            session.add(lock)
+    except IntegrityError:  # a concurrent claim won the unique constraint
+        winner = await active_lock(session, ctx, work_order_id)
+        if winner is None:
+            raise
+        raise _lock_held(winner) from None
     await append_event(
         session,
         ctx,
@@ -186,16 +251,12 @@ async def release_branch_lock(
     work_order_id: UUID,
     holder_id: str,
 ) -> None:
-    """Release an exclusive branch lock held by holder_id."""
-    existing = await session.scalar(
-        select(BranchLock).where(
-            BranchLock.tenant_id == ctx.tenant_id,
-            BranchLock.work_order_id == work_order_id,
-        )
-    )
+    """Release a lock: by the user and holder that took it, or by an owner/admin."""
+    existing = await active_lock(session, ctx, work_order_id)
     if existing is None:
         return
-    if existing.holder_id != holder_id and ctx.role not in {"owner", "admin"}:
+    is_holder = existing.holder_user_id == ctx.user_id and existing.holder_id == holder_id
+    if not is_holder and ctx.role not in {"owner", "admin"}:
         raise ApiError(status.HTTP_403_FORBIDDEN, "lock_release_forbidden")
     await session.delete(existing)
     await append_event(
@@ -203,7 +264,7 @@ async def release_branch_lock(
         ctx,
         work_order_id,
         "lock.released",
-        {"holder_id": holder_id},
+        {"holder_id": existing.holder_id},
     )
 
 
@@ -226,6 +287,12 @@ async def submit_change_request(
     )
     if order is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "work_order_not_found")
+    await ensure_not_locked_by_other(session, ctx, work_order_id)
+    target_branch = await session.scalar(
+        select(GitRepo.default_branch).where(
+            GitRepo.tenant_id == ctx.tenant_id, GitRepo.id == order.repo_id
+        )
+    )
 
     cr = await session.scalar(
         select(ChangeRequest).where(
@@ -242,6 +309,7 @@ async def submit_change_request(
             title=title,
             summary=summary,
             source_branch=source_branch,
+            target_branch=target_branch or "main",
             base_sha=base_sha,
             head_sha=head_sha,
         )
@@ -250,6 +318,8 @@ async def submit_change_request(
     else:
         cr.title = title
         cr.summary = summary
+        cr.source_branch = source_branch
+        cr.base_sha = base_sha
         cr.head_sha = head_sha
         event_type = "cr.updated"
 
@@ -260,5 +330,52 @@ async def submit_change_request(
         work_order_id,
         event_type,
         {"cr_id": str(cr.id), "head_sha": head_sha, "source_branch": source_branch},
+    )
+    return cr
+
+
+async def merge_change_request(
+    session: AsyncSession, ctx: TenantContext, cr_id: UUID, git_svc: LocalGitService
+) -> ChangeRequest:
+    """Merge the reviewed commit. All checks and DB writes precede the git push."""
+    cr = await session.scalar(
+        select(ChangeRequest)
+        .where(ChangeRequest.tenant_id == ctx.tenant_id, ChangeRequest.id == cr_id)
+        .with_for_update()
+    )
+    if cr is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "change_request_not_found")
+    if cr.status != "open":
+        raise ApiError(status.HTTP_409_CONFLICT, "change_request_not_open")
+    order = await session.scalar(
+        select(WorkOrder)
+        .where(WorkOrder.tenant_id == ctx.tenant_id, WorkOrder.id == cr.work_order_id)
+        .with_for_update()
+    )
+    if order is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "work_order_not_found")
+    if "completed" not in CLOSE_RESULTS_BY_FROM_STATE.get(order.state, set()):
+        raise ApiError(status.HTTP_409_CONFLICT, "merge_invalid_state", state=order.state)
+
+    cr.status = "merged"
+    await transition_work_order(session, ctx, order.id, "closed", result="completed")
+    await session.flush()
+
+    # Git is last: any failure here rolls the database changes back.
+    try:
+        merged_sha = git_svc.merge_branch(
+            ctx.tenant_id,
+            cr.repo_id,
+            cr.source_branch,
+            cr.head_sha,
+            cr.target_branch,
+            message=f"Merge CR: {cr.title}",
+        )
+    except BranchMovedError as exc:
+        raise ApiError(status.HTTP_409_CONFLICT, "branch_moved") from exc
+    except GitServiceError as exc:
+        raise ApiError(status.HTTP_409_CONFLICT, "git_error", message=str(exc)) from exc
+    await append_event(
+        session, ctx, order.id, "cr.merged", {"cr_id": str(cr.id), "merged_sha": merged_sha}
     )
     return cr

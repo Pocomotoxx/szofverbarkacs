@@ -82,7 +82,7 @@ async def claim_work_order(token: str, work_order_id: str, ide_client: str = "id
 @mcp.tool()
 async def release_lock(token: str, work_order_id: str, ide_client: str = "ide") -> dict:
     """Release an exclusive branch lock held by the IDE."""
-    ctx = verify_bearer_token(token)
+    ctx = _verify_write_ctx(token)
     async with get_session_factory()() as session:
         async with session.begin():
             await set_postgres_tenant_rls(session, str(ctx.tenant_id))

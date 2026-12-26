@@ -172,6 +172,7 @@ class BranchLock(Base):
     )
     holder_kind: Mapped[str] = mapped_column(String(32), nullable=False)  # ide | agent
     holder_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    holder_user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)  # from the token
     acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

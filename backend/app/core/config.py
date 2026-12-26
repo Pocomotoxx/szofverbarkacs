@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     factory_config_root: Path = Path("..")
     secret_key: str = ""  # required, no default: set FACTORY_SECRET_KEY
     allow_dev_header_auth: bool = False
+    branch_lock_ttl_seconds: int = 3600
 
     def signing_key(self) -> bytes:
         """Token signing key. Refuses a missing or short key instead of signing with it."""

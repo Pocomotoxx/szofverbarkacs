@@ -32,6 +32,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "invalid_close_result": "Result '{result}' is not valid when closing from '{from_state}'",
         "lock_held": "Branch lock already held by {holder_kind}:{holder_id}",
         "lock_release_forbidden": "Cannot release a branch lock owned by another holder",
+        "merge_invalid_state": "A Change Request cannot be merged while the work order is {state}",
+        "branch_moved": "The branch changed after it was submitted; submit it again for review",
         "git_error": "{message}",
     },
     "hu": {
@@ -52,6 +54,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         ),
         "lock_held": "Az ágzárat már {holder_kind}:{holder_id} birtokolja",
         "lock_release_forbidden": "Másik birtokos ágzára nem oldható fel",
+        "merge_invalid_state": (
+            "A Change Request nem egyesíthető, amíg a munkarend állapota: {state}"
+        ),
+        "branch_moved": "Az ág megváltozott a beadás óta; add be újra átvizsgálásra",
         "git_error": "{message}",
     },
 }

@@ -29,7 +29,9 @@ def test_git_service_worktree_diff_and_merge(tmp_path: Path) -> None:
     assert "hello factory" in diff
     assert svc.check_mergeable(tenant_id, repo_id, "wo/1-add-health", "main") is True
 
-    merged_sha = svc.merge_branch(tenant_id, repo_id, "wo/1-add-health", "main", "Merge WO-1")
+    merged_sha = svc.merge_branch(
+        tenant_id, repo_id, "wo/1-add-health", head_sha, "main", "Merge WO-1"
+    )
     assert len(merged_sha) == 40
 
 

@@ -21,7 +21,7 @@ from app.schemas.factory import (
     WorkOrderStatusUpdate,
 )
 from app.services import work_order_service
-from app.services.git_service import GitServiceError, LocalGitService
+from app.services.git_service import LocalGitService
 
 router = APIRouter(prefix="/api/v1", tags=["factory"])
 
@@ -68,11 +68,6 @@ async def create_order(
     ctx: Annotated[TenantContext, Depends(require_write_role)],
     session: Annotated[AsyncSession, Depends(get_tenant_session)],
 ) -> WorkOrder:
-    repo = await session.scalar(
-        select(GitRepo).where(GitRepo.tenant_id == ctx.tenant_id, GitRepo.id == body.repo_id)
-    )
-    if repo is None:
-        raise ApiError(status.HTTP_404_NOT_FOUND, "repo_not_found")
     order, _ = await work_order_service.create_work_order(
         session, ctx, body.repo_id, body.title, body.description, body.origin_key
     )
@@ -143,6 +138,16 @@ async def claim_order_lock(
     return {"status": "claimed", "holder": f"{lock.holder_kind}:{lock.holder_id}"}
 
 
+@router.delete("/orders/{order_id}/claim", status_code=status.HTTP_204_NO_CONTENT)
+async def release_order_lock(
+    order_id: UUID,
+    holder_id: str,
+    ctx: Annotated[TenantContext, Depends(require_write_role)],
+    session: Annotated[AsyncSession, Depends(get_tenant_session)],
+) -> None:
+    await work_order_service.release_branch_lock(session, ctx, order_id, holder_id)
+
+
 @router.post("/orders/{order_id}/change-requests", response_model=ChangeRequestOut)
 async def submit_cr(
     order_id: UUID,
@@ -171,30 +176,4 @@ async def merge_cr(
 ) -> ChangeRequest:
     if ctx.role in {"runner", "agent"}:
         raise ApiError(status.HTTP_403_FORBIDDEN, "merge_requires_human")
-    cr = await session.scalar(
-        select(ChangeRequest).where(
-            ChangeRequest.tenant_id == ctx.tenant_id, ChangeRequest.id == cr_id
-        )
-    )
-    if cr is None:
-        raise ApiError(status.HTTP_404_NOT_FOUND, "change_request_not_found")
-    if cr.status != "open":
-        raise ApiError(status.HTTP_409_CONFLICT, "change_request_not_open")
-
-    try:
-        merged_sha = git_svc.merge_branch(
-            ctx.tenant_id,
-            cr.repo_id,
-            cr.source_branch,
-            cr.target_branch,
-            message=f"Merge CR: {cr.title}",
-        )
-    except GitServiceError as exc:
-        raise ApiError(status.HTTP_409_CONFLICT, "git_error", message=str(exc)) from exc
-
-    cr.status = "merged"
-    cr.head_sha = merged_sha
-    await work_order_service.transition_work_order(
-        session, ctx, cr.work_order_id, "closed", result="completed"
-    )
-    return cr
+    return await work_order_service.merge_change_request(session, ctx, cr_id, git_svc)
