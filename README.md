@@ -41,17 +41,26 @@ English is canonical. Every `X.md` has a Hungarian `X.hu.md`; YAML human-facing 
 
 ## Quick start
 
-```powershell
-cp .env.example .env            # then set FACTORY_SECRET_KEY (32+ chars)
-docker compose up -d postgres redis
-cd backend
-python -m pip install -e ".[dev]"
-python -m pytest -q
-$env:FACTORY_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(48))"
-uvicorn app.main:app --reload   # API on :8000
+Run the stack with Docker (the API starts only with a `FACTORY_SECRET_KEY` of 32+ characters):
 
-cd ../frontend
+```powershell
+cp .env.example .env            # then set FACTORY_SECRET_KEY
+docker compose up -d --build    # postgres, redis, migrations, API on 127.0.0.1:8000
+docker compose run --rm migrate python -m app.cli create-tenant acme "Acme"
+docker compose exec api python -m app.cli create-token <tenant-id>
+```
+
+The API connects as `factory_app`, a role that Row-Level Security applies to, and refuses to start with a superuser. Schema changes run as the owner (`python -m app.cli migrate`).
+
+Frontend and tests:
+
+```powershell
+cd frontend
 npm install
 npm run dev                     # UI on :5173, proxies /api to :8000
 npm run lint; npm run typecheck; npm test -- --run
+
+cd ../backend
+python -m pip install -e ".[dev]"
+python -m pytest -q             # PostgreSQL tests run when FACTORY_TEST_ADMIN_DATABASE_URL is set
 ```

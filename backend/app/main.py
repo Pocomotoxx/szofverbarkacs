@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from app.api.routes import router
 from app.api.ws import ws_router
 from app.core.config import settings
+from app.core.database import ensure_rls_applies
 from app.core.i18n import ApiError, api_error_handler
 from app.mcp_server import mcp
 
@@ -13,6 +14,7 @@ from app.mcp_server import mcp
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings.signing_key()  # fail at startup, not on the first request
+    await ensure_rls_applies()
     yield
 
 

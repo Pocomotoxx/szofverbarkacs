@@ -11,7 +11,12 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="FACTORY_", env_file=".env", extra="ignore")
 
     app_name: str = "Software Factory Control Plane"
+    # The API role: not a superuser, so Row-Level Security applies to it.
     database_url: str = (
+        "postgresql+asyncpg://factory_app:factory_app_dev_password@localhost:5432/software_factory"
+    )
+    # Schema owner, used only by `python -m app.cli` and Alembic.
+    admin_database_url: str = (
         "postgresql+asyncpg://factory:factory_dev_password@localhost:5432/software_factory"
     )
     redis_url: str = "redis://localhost:6379/0"

@@ -41,19 +41,28 @@ A kanonikus nyelv az angol. Minden `X.md`-hez tartozik magyar `X.hu.md`; a YAML 
 
 ## Gyors indítás
 
-```powershell
-cp .env.example .env            # majd állítsd be a FACTORY_SECRET_KEY-t (32+ karakter)
-docker compose up -d postgres redis
-cd backend
-python -m pip install -e ".[dev]"
-python -m pytest -q
-$env:FACTORY_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(48))"
-uvicorn app.main:app --reload   # API a :8000-n
+A teljes rendszer Dockerrel indítható (az API csak 32+ karakteres `FACTORY_SECRET_KEY`-jel indul el):
 
-cd ../frontend
+```powershell
+cp .env.example .env            # majd állítsd be a FACTORY_SECRET_KEY-t
+docker compose up -d --build    # postgres, redis, migrációk, API a 127.0.0.1:8000-en
+docker compose run --rm migrate python -m app.cli create-tenant acme "Acme"
+docker compose exec api python -m app.cli create-token <tenant-id>
+```
+
+Az API `factory_app` néven csatlakozik, amelyre érvényes a Row-Level Security, és szuperfelhasználóval el sem indul. A sémamódosítás a tulajdonos szerepkörrel fut (`python -m app.cli migrate`).
+
+Frontend és tesztek:
+
+```powershell
+cd frontend
 npm install
 npm run dev                     # UI a :5173-on, az /api-t a :8000-re proxyzza
 npm run lint; npm run typecheck; npm test -- --run
+
+cd ../backend
+python -m pip install -e ".[dev]"
+python -m pytest -q             # a PostgreSQL-tesztek FACTORY_TEST_ADMIN_DATABASE_URL megadásakor futnak
 ```
 
-<!-- i18n-source-sha256: f7838fa4fb9899b4 -->
+<!-- i18n-source-sha256: c312c2cb7a9bc38b -->

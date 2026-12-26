@@ -24,7 +24,15 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SKIP_DIRS = {".git", "node_modules", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
+SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    ".venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache",
+}
 STAMP_RE = re.compile(r"\n?<!-- i18n-source-sha256: ([0-9a-f]{16}) -->\s*\Z")
 
 
@@ -37,7 +45,8 @@ def english_docs(root: Path) -> list[Path]:
     return sorted(
         p
         for p in root.rglob("*.md")
-        if not p.name.endswith(".hu.md") and not SKIP_DIRS.intersection(p.relative_to(root).parts)
+        if not p.name.endswith(".hu.md")
+        and not SKIP_DIRS.intersection(p.relative_to(root).parts)
     )
 
 
@@ -65,7 +74,9 @@ def read_stamp(hu: Path) -> str | None:
 def stamp(en: Path) -> None:
     hu = hu_path(en)
     body = STAMP_RE.sub("", hu.read_text("utf-8")).rstrip("\n")
-    hu.write_text(f"{body}\n\n<!-- i18n-source-sha256: {digest(en)} -->\n", "utf-8", newline="\n")
+    hu.write_text(
+        f"{body}\n\n<!-- i18n-source-sha256: {digest(en)} -->\n", "utf-8", newline="\n"
+    )
 
 
 def check(root: Path) -> list[str]:
@@ -76,22 +87,37 @@ def check(root: Path) -> list[str]:
         if not hu.exists():
             problems.append(f"missing Hungarian translation: {rel}")
         elif read_stamp(hu) != digest(en):
-            problems.append(f"outdated or unstamped translation: {hu.relative_to(root).as_posix()}")
+            problems.append(
+                f"outdated or unstamped translation: {hu.relative_to(root).as_posix()}"
+            )
     for hu in hungarian_docs(root):
         if not en_path(hu).exists():
-            problems.append(f"orphan Hungarian file (no English source): {hu.relative_to(root).as_posix()}")
+            problems.append(
+                f"orphan Hungarian file (no English source): {hu.relative_to(root).as_posix()}"
+            )
     return problems
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    parser.add_argument("--stamp", nargs="*", metavar="FILE", help="refresh stamps (all, or the given English files)")
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
+    parser.add_argument(
+        "--stamp",
+        nargs="*",
+        metavar="FILE",
+        help="refresh stamps (all, or the given English files)",
+    )
     parser.add_argument("--root", type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     root: Path = args.root
 
     if args.stamp is not None:
-        targets = [Path(f).resolve() for f in args.stamp] if args.stamp else english_docs(root)
+        targets = (
+            [Path(f).resolve() for f in args.stamp]
+            if args.stamp
+            else english_docs(root)
+        )
         for en in targets:
             if hu_path(en).exists():
                 stamp(en)

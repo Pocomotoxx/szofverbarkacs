@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: factory
+          POSTGRES_PASSWORD: ci_admin_password
+          POSTGRES_DB: software_factory
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U factory" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e "./backend[dev]"
+      - run: ruff format --check backend scripts
+      - run: ruff check backend scripts
+      - run: python scripts/check_i18n.py
+      - run: mypy app
+        working-directory: backend
+      - run: pytest -q -rs
+        working-directory: backend
+        env:
+          FACTORY_TEST_ADMIN_DATABASE_URL: postgresql+asyncpg://factory:ci_admin_password@localhost:5432/software_factory
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: pip install -e ./backend
+      - run: npm ci
+        working-directory: frontend
+      - name: Generated API client is up to date
+        run: npm run api:generate && git diff --exit-code src/api-client
+        working-directory: frontend
+      - run: npm run lint && npm run typecheck && npm test -- --run && npm run build
+        working-directory: frontend
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the stack
+        run: |
+          echo "FACTORY_SECRET_KEY=$(openssl rand -hex 32)" > .env
+          docker compose up -d --build
+          for i in $(seq 30); do
+            curl -fs http://127.0.0.1:8000/api/v1/health && exit 0
+            sleep 2
+          done
+          exit 1
+      - name: Smoke test (tenant, token, repository)
+        run: |
+          tenant=$(docker compose run --rm -T migrate python -m app.cli create-tenant ci CI | tail -n 1)
+          token=$(docker compose exec -T api python -m app.cli create-token "$tenant" | tail -n 1)
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/repos \
+            -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            -d '{"slug":"smoke"}'
+      - name: Logs
+        if: failure()
+        run: docker compose logs

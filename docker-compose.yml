@@ -1,47 +1,62 @@
+# Development stack. Ports are bound to 127.0.0.1 only; change every password
+# (see .env.example) before exposing anything.
 services:
   postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: factory
-      POSTGRES_PASSWORD: factory_dev_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-factory_dev_password}
       POSTGRES_DB: software_factory
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U factory -d software_factory"]
+      # TCP check: the socket already answers while the image is still initialising.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U factory -d software_factory"]
       interval: 5s
       timeout: 3s
-      retries: 5
+      retries: 10
 
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 5
 
-  api:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+  # One-shot: upgrades the schema and creates the non-superuser API role.
+  # Also the place for operator commands:
+  #   docker compose run --rm migrate python -m app.cli create-tenant acme "Acme"
+  migrate:
+    build: ./backend
+    command: ["python", "-m", "app.cli", "migrate"]
     environment:
-      DATABASE_URL: postgresql+asyncpg://factory:factory_dev_password@postgres:5432/software_factory
-      REDIS_URL: redis://redis:6379/0
-      REPOS_ROOT: /data/repos
-      # The API refuses to start without a key of 32+ characters (see .env.example).
-      FACTORY_SECRET_KEY: ${FACTORY_SECRET_KEY:-}
-    ports:
-      - "8000:8000"
-    volumes:
-      - repo_data:/data/repos
+      FACTORY_DATABASE_URL: postgresql+asyncpg://factory_app:${FACTORY_APP_DB_PASSWORD:-factory_app_dev_password}@postgres:5432/software_factory
+      FACTORY_ADMIN_DATABASE_URL: postgresql+asyncpg://factory:${POSTGRES_PASSWORD:-factory_dev_password}@postgres:5432/software_factory
     depends_on:
       postgres:
         condition: service_healthy
+
+  api:
+    build: ./backend
+    environment:
+      # No admin credentials here: the API only gets the RLS-bound role.
+      FACTORY_DATABASE_URL: postgresql+asyncpg://factory_app:${FACTORY_APP_DB_PASSWORD:-factory_app_dev_password}@postgres:5432/software_factory
+      FACTORY_REDIS_URL: redis://redis:6379/0
+      FACTORY_REPOS_ROOT: /data/repos
+      # The API refuses to start without a key of 32+ characters (see .env.example).
+      FACTORY_SECRET_KEY: ${FACTORY_SECRET_KEY:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - repo_data:/data/repos
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 

@@ -25,6 +25,21 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(get_engine(), expire_on_commit=False)
 
 
+async def ensure_rls_applies() -> None:
+    """Refuse to serve with a database role that ignores Row-Level Security."""
+    engine = get_engine()
+    if engine.dialect.name != "postgresql":
+        return
+    async with engine.connect() as conn:
+        bypasses = await conn.scalar(
+            text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")
+        )
+    if bypasses:
+        raise RuntimeError(
+            "FACTORY_DATABASE_URL uses a superuser or BYPASSRLS role; tenant isolation would be off"
+        )
+
+
 async def set_postgres_tenant_rls(session: AsyncSession, tenant_id: str) -> None:
     """Bind the PostgreSQL session to the authenticated tenant for Row-Level Security."""
     dialect = session.bind.dialect.name if session.bind is not None else ""
